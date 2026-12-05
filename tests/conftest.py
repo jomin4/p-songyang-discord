@@ -16,7 +16,15 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(discord_token="t", anthropic_api_key="k", guild_id=1)
+    return Settings(
+        discord_token="t", anthropic_api_key="k", guild_id=1,
+        blacklist=["포스터", "디자인 공모", "수기", "글쓰기", "에세이", "시 공모", "영상", "UCC",
+                   "숏폼", "마케팅", "서포터즈", "기자단", "사진", "슬로건", "네이밍", "캐릭터",
+                   "웹툰", "캘리그라피", "홍보대사"],
+        whitelist=["해커톤", "hackathon", "개발", "프로그래밍", "코딩", "SW", "소프트웨어", "앱",
+                   "웹", "게임", "game jam", "보안", "CTF", "해킹", "AI", "인공지능", "데이터",
+                   "알고리즘", "로봇", "임베디드", "블록체인"],
+    )
 
 
 @pytest.fixture
