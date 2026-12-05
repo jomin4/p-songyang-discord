@@ -1,0 +1,68 @@
+{
+ "status": 1,
+ "totalcnt": 3795,
+ "currentPageNo": 1,
+ "recordsPerPage": 10,
+ "listJsonData": [
+  {
+   "contest_pk": 113440,
+   "program_nm": "2027 SNU ANCHOR 소형 자율드론 미션 챌린지",
+   "host_company": "서울대학교 앵커사업단",
+   "receive_period": "2026-11-30 ~ 2026-12-14",
+   "accept_dt": "2026-11-30 00:00:00.0",
+   "finish_dt": "2026-12-14 23:59:00.0",
+   "prize_money": "100만원",
+   "contest_field_nm": "과학",
+   "keyword": "#씽굿 #씽굿공모전 #공모전 #과학",
+   "process": "ING",
+   "process_nm": "접수중",
+   "competition_syllabus": "<p style=\"line-height: 1.8;\"><b><span style=\"font-size: 12pt;\">2027 SNU ANCHOR 소형 자율드론 미션 챌린지</span></b></p><p style=\"line-height: 1.8;\"><br></p><p style=\"line-height: 1.8;\"><b><span style=\"color: rgb(0, 117, 200);\">● 참가 자격</span></b></p><p style=\"line-height: 1.8;\">&nbsp; - 전국 대학(원)생 및 박사후연구원으로 구성된 팀</p><p style=\"line-height: 1.8;\">&nbsp; - 팀당 2~4명</p><p style=\"line-height: 1.8;\">&nbsp; - 지도교수 확인서 제출 필수</p><p style=\"line-height: 1.8;\"><br></p><p style=\"line-height: 1.8;\"><br></p><p style=\"line-",
+   "dday": "D-9"
+  },
+  {
+   "contest_pk": 113422,
+   "program_nm": "제14회 국제 e-모빌리티 엑스포 제3회 청소년 국제 컨퍼런스(학술 대회)",
+   "host_company": "국제e-모빌리티엑스포조직위원회, 미디어제주",
+   "receive_period": "2027-01-11 ~ 2027-02-08",
+   "accept_dt": "2027-01-11 00:00:00.0",
+   "finish_dt": "2027-02-08 23:59:00.0",
+   "prize_money": "",
+   "contest_field_nm": "게임/소프트웨어, 과학",
+   "keyword": "#씽굿 #씽굿공모전 #공모전",
+   "process": "YET",
+   "process_nm": "접수예정",
+   "competition_syllabus": "<div style=\"line-height: 1.8;\"><span id=\"docs-internal-guid-d5f65a0b-7fff-0e09-def8-0384c2cd00c4\"><p dir=\"ltr\" style=\"line-height: 1.8; margin-top: 0pt; margin-bottom: 0pt;\"><span style=\"font-size: 12pt; background-color: transparent; font-weight: 700; font-variant: normal; vertical-align: baseline; white-space: pre-wrap;\">제14회 국제 e-모빌리티엑스포 제3회 청소년 국제컨퍼런스(학술대회)</span></p><br><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\"><span style=\"font-size: 11pt; color: rgb(0, 117, 2",
+   "dday": "D-65"
+  },
+  {
+   "contest_pk": 113394,
+   "program_nm": "[데이콘] 월간 해커톤: HUMAN IN THE LOOP(~01/04)",
+   "host_company": "데이콘(주)",
+   "receive_period": "2026-12-02 ~ 2027-01-04",
+   "accept_dt": "2026-12-02 00:00:00.0",
+   "finish_dt": "2027-01-04 10:00:00.0",
+   "prize_money": "60만원",
+   "contest_field_nm": "과학, 취업/창업",
+   "keyword": "#씽굿 #씽굿공모전 #공모전",
+   "process": "ING",
+   "process_nm": "접수중",
+   "competition_syllabus": "<div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><b><span style=\"font-size: 12pt;\"></span><span style=\"font-size: 12pt;\">[데이콘] 월간 해커톤: HUMAN IN THE LOOP(~01/04)</span></b></span></div><div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><br></span></div><div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><b><br></b></span></div><div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><b><span style=\"color: rgb(0, 117, 200);\">● 응모 주제</span>",
+   "dday": "D-30"
+  },
+  {
+   "contest_pk": 113152,
+   "program_nm": "2026 대구 로컬AI그라운드 - 지역문제 해결형 AI활용 경진대회",
+   "host_company": "소셜비즈니스디자인협동조합",
+   "receive_period": "2026-11-06 ~ 2026-11-30",
+   "accept_dt": "2026-11-06 00:00:00.0",
+   "finish_dt": "2026-11-30 18:00:00.0",
+   "prize_money": "300만원",
+   "contest_field_nm": "과학, 기획/아이디어, 대회, 취업/창업",
+   "keyword": "#씽굿 #씽굿공모전 #공모전 #경진대회",
+   "process": "END",
+   "process_nm": "마감",
+   "competition_syllabus": "<div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><b><span style=\"font-size: 12pt;\"></span><span style=\"font-size: 12pt;\">2026 대구 로컬AI그라운드 - 지역문제 해결형 AI활용 경진대회</span></b></span></div><div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><br></span></div><div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><b><br></b></span></div><div style=\"line-height: 1.8;\"><span style=\"font-size: 14.6667px;\"><b><span style=\"color: rgb(0, 117, 200);\">● 공모 주제</span></",
+   "dday": ""
+  }
+ ]
+}

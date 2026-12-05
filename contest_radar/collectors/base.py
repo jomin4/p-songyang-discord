@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import html as _html
 import logging
+import re
 import time
 from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
@@ -20,6 +22,12 @@ TIMEOUT_SECONDS = 20
 MIN_INTERVAL_SECONDS = 1.0
 
 log = logging.getLogger(__name__)
+
+
+def html_text(markup: str | None) -> str:
+    """HTML 조각을 공백으로 이어 붙인 평문으로 바꾼다(잘린 태그, 엔티티 포함)."""
+    text = re.sub(r"<[^>]*>|<[^>]*$", " ", markup or "")
+    return re.sub(r"\s+", " ", _html.unescape(text)).strip()
 
 
 class RobotsDisallowed(Exception):

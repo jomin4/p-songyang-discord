@@ -128,3 +128,8 @@ async def test_polite_post_obeys_robots(respx_mock):
         with pytest.raises(base.RobotsDisallowed):
             await base.polite_post(c, "https://p.test/private/api", json={})
     assert ok.called and not private.called
+
+
+def test_html_text_strips_tags_entities_and_truncated_tag():
+    assert base.html_text("<p>a</p><p>b&nbsp;&amp;c</p><span style='x") == "a b &c"
+    assert base.html_text(None) == ""

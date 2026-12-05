@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from datetime import date, datetime
 
 import httpx
 
-from contest_radar.collectors.base import REGISTRY, polite_post
+from contest_radar.collectors.base import REGISTRY, html_text, polite_post
 from contest_radar.core.dates import KST
 from contest_radar.models import RawContest
 
@@ -40,10 +39,6 @@ query {
 """ % (ACTIVITY_TYPE_ID, json.dumps(CATEGORY_IDS), PAGE_SIZE)
 
 
-def _plain_text(html: str | None) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html or "")).strip()
-
-
 def _kst_date(ms: int | None) -> date | None:
     if not ms:
         return None
@@ -54,7 +49,7 @@ def _build(node: dict) -> RawContest:
     title = node["title"].strip()
     categories = ", ".join(c["name"] for c in node.get("categories") or [])
     benefits = ", ".join(b["name"] for b in node.get("benefits") or [])
-    body = _plain_text((node.get("detailText") or {}).get("text"))
+    body = html_text((node.get("detailText") or {}).get("text"))
     return RawContest(
         source="linkareer",
         source_url=ACTIVITY_URL.format(id=node["id"]),
