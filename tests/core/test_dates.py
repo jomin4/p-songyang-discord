@@ -48,3 +48,7 @@ def test_year_inference_in_january():
 
 def test_spaced_hyphen_range():
     assert parse_kr_range("12.01 - 12.15", T) == (date(2026, 12, 1), date(2026, 12, 15))
+
+
+def test_spaced_hyphen_without_left_date_is_single_date():
+    assert parse_kr_range("공모전 - 12.15 마감", T) == (date(2026, 12, 15), date(2026, 12, 15))

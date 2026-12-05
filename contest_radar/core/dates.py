@@ -31,18 +31,17 @@ def _first_date(text: str, today: date) -> tuple[date | None, bool]:
     try:
         if year_s:
             return date(int(year_s), int(mo), int(d)), True
-        cands = []
+        by_year: dict[int, date] = {}
         for y in (today.year - 1, today.year, today.year + 1):
             try:
-                cands.append(date(y, int(mo), int(d)))
+                by_year[y] = date(y, int(mo), int(d))
             except ValueError:  # 윤일 등
                 pass
-        if not cands:
+        if not by_year:
             return None, False
-        cand = min(cands, key=lambda c: abs((c - today).days))
+        cand = min(by_year.values(), key=lambda c: abs((c - today).days))
         if cand < today - timedelta(days=_PAST_GRACE_DAYS):
-            cand = next(c for c in cands if c.year == cand.year + 1) if any(
-                c.year == cand.year + 1 for c in cands) else cand
+            cand = by_year.get(cand.year + 1, cand)
         return cand, False
     except ValueError:
         return None, False
@@ -53,7 +52,12 @@ def parse_any_date(text: str, today: date) -> date | None:
 
 
 def parse_kr_range(text: str, today: date) -> tuple[date | None, date | None]:
-    parts = re.split(r"[~∼–—]|\s-\s", text, maxsplit=1)
+    parts = re.split(r"[~∼–—]", text, maxsplit=1)
+    if len(parts) == 1:
+        # 띄어 쓴 하이픈은 왼쪽에 날짜가 있을 때만 범위 구분자로 본다.
+        left, sep, right = text.partition(" - ")
+        if sep and parse_any_date(left, today):
+            parts = [left, right]
     if len(parts) == 1:
         d = parse_any_date(text, today)
         return (d, d) if d else (None, None)
