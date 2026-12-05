@@ -25,6 +25,7 @@ class RunResult:
     updated: list[tuple[int, dict[str, tuple[Any, Any]]]] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
     failing_sources: list[str] = field(default_factory=list)
+    fetched: dict[str, int] = field(default_factory=dict)
 
 
 def _apply_update(repo: Repo, existing: Contest, raw: RawContest,
@@ -56,6 +57,7 @@ async def run_collection(repo: Repo, collectors: list[Collector], classifier: Cl
                 repo.log_fetch(collector.name, 0, 0, msg)
                 continue
             any_succeeded = True
+            result.fetched[collector.name] = len(items)
             new_count = 0
             for raw in items:
                 dup = find_duplicate(repo, raw, s.dedupe_threshold)

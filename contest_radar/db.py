@@ -204,6 +204,11 @@ class Repo:
             "SELECT id FROM contests WHERE status='posted' ORDER BY id").fetchall()
         return [r["id"] for r in rows]
 
+    def contests_with_status(self, s: ContestStatus) -> list[Contest]:
+        rows = self._conn.execute(
+            "SELECT * FROM contests WHERE status=? ORDER BY id", (s,)).fetchall()
+        return [self._contest(r) for r in rows]
+
     def pending_classification(self) -> list[Contest]:
         rows = self._conn.execute(
             "SELECT * FROM contests WHERE status='pending_classification' ORDER BY id"

@@ -160,3 +160,9 @@ async def test_prefilter_excluded_never_classified(repo, settings, raw):
     cls = FakeClassifier()
     await run_collection(repo, [FakeCollector([bad])], cls, settings, TODAY)
     assert cls.calls == 0
+
+
+async def test_fetched_counts_per_source(repo, settings, raw):
+    r = await run_collection(repo, [FakeCollector([raw, replace(raw, source_url="u2", title="다른 해커톤")], "a"),
+                                    BrokenCollector("b")], FakeClassifier(), settings, TODAY)
+    assert r.fetched == {"a": 2}

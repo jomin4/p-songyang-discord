@@ -126,3 +126,12 @@ def test_recent_contests(repo, raw):
     assert [c.id for c in repo.recent_contests(90)] == [cid]
     repo._conn.execute("UPDATE contests SET created_at='2020-01-01T00:00:00.000000+09:00'")
     assert repo.recent_contests(90) == []
+
+
+def test_contests_with_status(repo, raw):
+    from dataclasses import replace as _r
+    a = repo.insert_contest(raw, "a")
+    b = repo.insert_contest(_r(raw, source_url="u2"), "b")
+    repo.set_status(a, "stored")
+    repo.set_status(b, "excluded")
+    assert [c.id for c in repo.contests_with_status("stored")] == [a]

@@ -37,6 +37,19 @@ def _parse_env(path: Path) -> dict[str, str]:
     return values
 
 
+REQUIRED_ENV = ("DISCORD_TOKEN", "ANTHROPIC_API_KEY", "GUILD_ID")
+
+
+def missing_required_env(env_path: Path) -> list[str]:
+    """비어 있거나 형식이 틀린 필수 환경 변수 이름을 돌려준다(GUILD_ID는 숫자여야 한다)."""
+    env = _parse_env(Path(env_path))
+    missing = [k for k in REQUIRED_ENV if not env.get(k, "").strip()]
+    gid = env.get("GUILD_ID", "").strip()
+    if gid and not gid.isdigit():
+        missing.append("GUILD_ID")
+    return missing
+
+
 def load_settings(env_path: Path, yaml_path: Path) -> Settings:
     env = _parse_env(Path(env_path))
     data = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8")) or {}

@@ -1,0 +1,147 @@
+"""run_and_publish의 채널 분배를 가짜 채널로 확인한다(실제 디스코드 호출 없음)."""
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+import discord
+
+from contest_radar.discord_ui.bot import RadarBot
+from contest_radar.models import Classification, RawContest, Tag
+
+
+class FakeThread:
+    def __init__(self, tid: int) -> None:
+        self.id = tid
+        self.sent: list[str] = []
+
+    async def send(self, content, **kw):
+        self.sent.append(content)
+
+
+class FakeForum:
+    def __init__(self) -> None:
+        self.threads: list[dict] = []
+        self.available_tags = [SimpleNamespace(id=100), SimpleNamespace(id=200)]
+        self.fail_titles: set[str] = set()
+
+    async def create_thread(self, *, name, **kw):
+        if any(t in name for t in self.fail_titles):
+            raise RuntimeError("forum down")
+        thread = FakeThread(1000 + len(self.threads))
+        self.threads.append({"name": name, "thread": thread, **kw})
+        return SimpleNamespace(thread=thread, message=SimpleNamespace(id=5000 + len(self.threads)))
+
+
+class FakeText:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, discord.AllowedMentions | None]] = []
+
+    async def send(self, content, *, allowed_mentions=None):
+        self.sent.append((content, allowed_mentions))
+
+
+class FakeCollector:
+    name = "fake"
+
+    def __init__(self, items):
+        self.items = items
+
+    async def fetch(self, client, today):
+        return list(self.items)
+
+
+class FakeClassifier:
+    async def classify(self, raw: RawContest) -> Classification:
+        is_it = "세미나" not in raw.title
+        return Classification(is_it=is_it, tags=[Tag.SECURITY], summary=["요약"],
+                              fit_score=90, reason="적합" if is_it else "IT 아님")
+
+
+async def make_bot(repo, settings, items):
+    bot = RadarBot(settings, repo, [FakeCollector(items)], FakeClassifier())
+    chans = {"신규-공모전": FakeForum(), "봇-로그": FakeText(), "새-공고-알림": FakeText(),
+             "제외된-공고": FakeText()}
+
+    async def _channel(name):
+        return chans[name]
+
+    bot._channel = _channel  # type: ignore[method-assign]
+    repo.kv_set("role:보안", "77")
+    repo.kv_set("role:운영자", "9")
+    repo.kv_set("forumtag:보안·CTF", "100")
+    return bot, chans
+
+
+def test_intents_guilds_only(repo, settings):
+    bot = RadarBot(settings, repo, [], FakeClassifier())
+    assert bot.intents.value == discord.Intents(guilds=True).value
+
+
+async def test_first_run_posts_backlog_thread_only(repo, settings, raw):
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    bot, ch = await make_bot(repo, settings, [raw])
+    await bot.run_and_publish()
+    forum = ch["신규-공모전"]
+    assert len(forum.threads) == 1
+    t = forum.threads[0]
+    assert t["name"].startswith("첫 수집 공고 목록 (") and "2026 해커톤" in t["content"]
+    assert ch["새-공고-알림"].sent == []
+    assert repo.get(1).status == "stored"
+    assert "첫 수집" in ch["봇-로그"].sent[-1][0]
+
+
+async def test_later_run_posts_cards_mentions_excluded(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    seminar = replace(raw, source_url="u2", title="보안 세미나", organizer="다른곳")
+    bot, ch = await make_bot(repo, settings, [raw, seminar])
+    await bot.run_and_publish()
+    forum = ch["신규-공모전"]
+    assert len(forum.threads) == 1
+    t = forum.threads[0]
+    assert t["applied_tags"] == [forum.available_tags[0]]
+    assert t["view"].children[0].custom_id == "contest:1:join"
+    c = repo.get(1)
+    assert c.status == "posted" and c.forum_thread_id == 1000 and c.card_message_id == 5001
+    alert = ch["새-공고-알림"].sent
+    assert len(alert) == 1 and alert[0][0].startswith("<@&77> 새 공고 1건") and alert[0][1].roles
+    assert ch["제외된-공고"].sent[0][0] == "보안 세미나 · Dev-Event · IT 아님"
+    assert ch["봇-로그"].sent[-1][0].startswith("수집 완료 · 가져옴 2 · 신규 1 · 제외 1")
+
+
+async def test_one_failed_post_does_not_stop_others(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    other = replace(raw, source_url="u2", title="CTF 대회", organizer="다른곳")
+    bot, ch = await make_bot(repo, settings, [raw, other])
+    ch["신규-공모전"].fail_titles = {"2026 해커톤"}
+    await bot.run_and_publish()
+    assert repo.get(1).status == "stored" and repo.get(2).status == "posted"
+    logs = [m for m, _ in ch["봇-로그"].sent]
+    assert any("공고 #1 게시 실패" in m for m in logs)
+
+
+async def test_failing_sources_mention_operator(repo, settings):
+    repo.kv_set("first_run_done", "1")
+    bot, ch = await make_bot(repo, settings, [])
+
+    class Broken:
+        name = "fake"
+
+        async def fetch(self, client, today):
+            raise RuntimeError("boom")
+
+    bot.collectors = [Broken()]
+    for _ in range(3):
+        await bot.run_and_publish()
+    last, mentions = ch["봇-로그"].sent[-1]
+    assert last == "<@&9> 수집처 3회 연속 실패: fake" and mentions.roles
+
+
+async def test_updates_go_to_hook(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    bot, ch = await make_bot(repo, settings, [raw])
+    await bot.run_and_publish()
+    bot.collectors = [FakeCollector([replace(raw, deadline=raw.deadline.replace(day=28))])]
+    await bot.run_and_publish()
+    logs = [m for m, _ in ch["봇-로그"].sent]
+    assert any(m.startswith("공고 #1 변경: 마감 연장") for m in logs)
