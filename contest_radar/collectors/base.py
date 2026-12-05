@@ -125,8 +125,8 @@ async def _robots_for(
     return entry
 
 
-async def polite_get(
-    client: httpx.AsyncClient, url: str, *, throttle: HostThrottle | None = None, **kw
+async def _polite_request(
+    client: httpx.AsyncClient, method: str, url: str, throttle: HostThrottle | None, **kw
 ) -> httpx.Response:
     th = throttle or _throttle
     parts = urlsplit(url)
@@ -138,4 +138,17 @@ async def polite_get(
             raise RobotsDisallowed(url)
         interval = max(th.min_interval, entry.crawl_delay)
     await th.wait(host, interval)
-    return await client.get(url, **kw)
+    return await client.request(method, url, **kw)
+
+
+async def polite_get(
+    client: httpx.AsyncClient, url: str, *, throttle: HostThrottle | None = None, **kw
+) -> httpx.Response:
+    return await _polite_request(client, "GET", url, throttle, **kw)
+
+
+async def polite_post(
+    client: httpx.AsyncClient, url: str, *, throttle: HostThrottle | None = None, **kw
+) -> httpx.Response:
+    """polite_get과 같은 robots.txt·간격 규칙을 지키는 POST(GraphQL, JSON API용)."""
+    return await _polite_request(client, "POST", url, throttle, **kw)

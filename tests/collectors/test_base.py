@@ -116,3 +116,15 @@ async def test_robots_failures_and_5xx_not_cached_but_404_is(respx_mock):
             await base.polite_get(c, f"https://{host}.test/a", throttle=th)
             await base.polite_get(c, f"https://{host}.test/a", throttle=th)
     assert fail.call_count == 2 and srv.call_count == 2 and nf.call_count == 1
+
+
+@pytest.mark.real_robots
+async def test_polite_post_obeys_robots(respx_mock):
+    respx_mock.get("https://p.test/robots.txt").respond(text="User-agent: *\nDisallow: /private\n")
+    ok = respx_mock.post("https://p.test/api").respond(json={"ok": True})
+    private = respx_mock.post("https://p.test/private/api").respond(json={})
+    async with httpx.AsyncClient() as c:
+        assert (await base.polite_post(c, "https://p.test/api", json={"a": 1})).json() == {"ok": True}
+        with pytest.raises(base.RobotsDisallowed):
+            await base.polite_post(c, "https://p.test/private/api", json={})
+    assert ok.called and not private.called

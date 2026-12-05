@@ -1,4 +1,4 @@
-from contest_radar.collectors import ctftime, dev_event, devpost  # noqa: F401  (REGISTRY 채우기)
+from contest_radar.collectors import ctftime, dev_event, devpost, linkareer  # noqa: F401  (REGISTRY 채우기)
 from contest_radar.collectors.base import REGISTRY, Collector
 from contest_radar.config import Settings
 
