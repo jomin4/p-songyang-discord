@@ -25,9 +25,11 @@ from contest_radar.discord_ui.projects import (
 from contest_radar.discord_ui.schedule import ProjectDates
 from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE
 from contest_radar.discord_ui.views import MAX_TEAM, contest_view, is_operator
+from contest_radar.models import Contest
 
-__all__ = ["CAT_ARCHIVE", "MAX_TEAM", "ProjectEditHost", "change_members", "change_team",
-           "close_project", "make_project_group", "make_team_group"]
+__all__ = ["CAT_ARCHIVE", "MAX_TEAM", "ProjectEditHost", "can_post_manually", "change_members",
+           "change_team", "close_project", "make_contest_group", "make_project_group",
+           "make_team_group"]
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +239,54 @@ class _CloseModal(discord.ui.Modal, title="프로젝트 종료"):
                 ephemeral=True)
             return
         await interaction.followup.send("프로젝트를 종료했어요. 수고했어요!", ephemeral=True)
+
+
+_NOT_POSTABLE = {
+    "posted": "이미 게시된 공고예요", "confirmed": "이미 게시된 공고예요",
+    "closed": "이미 게시된 공고예요", "excluded": "제외된 공고예요",
+    "pending_classification": "아직 분류되지 않은 공고예요",
+}
+NO_SUCH_CONTEST = "없는 공고 번호예요"
+
+
+def can_post_manually(c: Contest) -> tuple[bool, str | None]:
+    """`stored` 공고만 수동 게시할 수 있다. 아니면 (False, 이유)."""
+    if c.status == "stored":
+        return True, None
+    return False, _NOT_POSTABLE.get(c.status, "게시할 수 없는 공고예요")
+
+
+def make_contest_group(bot: Any) -> app_commands.Group:
+    group = app_commands.Group(name="공모전", description="공고 관리", guild_only=True)
+
+    @group.command(name="게시", description="저장된 공고를 직접 게시합니다(운영자 전용)")
+    @app_commands.describe(id="공고 번호(#번호)")
+    async def post(interaction: discord.Interaction, id: int) -> None:
+        roles = [r.id for r in getattr(interaction.user, "roles", [])]
+        if not is_operator(roles, bot.repo.kv_get(f"role:{OPERATOR_ROLE}")):
+            await interaction.response.send_message(NOT_OPERATOR, ephemeral=True)
+            return
+        try:
+            c = bot.repo.get(id)
+        except KeyError:
+            await interaction.response.send_message(NO_SUCH_CONTEST, ephemeral=True)
+            return
+        ok, reason = can_post_manually(c)
+        if not ok:
+            await interaction.response.send_message(reason, ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            await bot.publish_manually(id)
+        except Exception as e:  # 게시 전에 실패하면 stored로 남아 다시 시도할 수 있다
+            logger.exception("수동 게시 실패: %s", id)
+            await bot.log(f"공고 #{id} 수동 게시 실패: {e!r}")
+            await interaction.followup.send("게시 중 오류가 났어요. #봇-로그를 확인해 주세요",
+                                            ephemeral=True)
+            return
+        await interaction.followup.send("게시했어요", ephemeral=True)
+
+    return group
 
 
 def make_project_group(bot: Any) -> app_commands.Group:

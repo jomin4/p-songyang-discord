@@ -32,6 +32,10 @@ class FakeBot:
         self.access: list[tuple[int, int, bool]] = []
         self.event_edits: list[tuple[int, str]] = []
         self.moves: list[tuple[int, int]] = []
+        self.thread_messages: dict[int, list[SimpleNamespace]] = {}
+        self.renamed_threads: list[tuple[int, str]] = []
+        self.edited_events: list[EventSpec] = []
+        self.edited_event_ids: list[int] = []
         self.fail_once: set[str] = set()
         self._next_id = 10_000
 
@@ -104,6 +108,20 @@ class FakeBot:
         self._maybe_fail("edit_card")
         self.cards.append({"thread_id": thread_id, "message_id": message_id,
                            "embed": embed, "view": view})
+
+    async def post_thread_note(self, contest_id: int, text: str) -> None:
+        self._maybe_fail("post_thread_note")
+        self.thread_messages.setdefault(contest_id, []).append(
+            SimpleNamespace(content=text, allowed_mentions_none=True))
+
+    async def rename_thread(self, thread_id: int, name: str) -> None:
+        self._maybe_fail("rename_thread")
+        self.renamed_threads.append((thread_id, name))
+
+    async def edit_event(self, event_id: int, spec: EventSpec) -> None:
+        self._maybe_fail("edit_event")
+        self.edited_event_ids.append(event_id)
+        self.edited_events.append(spec)
 
     async def set_member_access(self, channel_id: int, user_id: int, allow: bool) -> None:
         self._maybe_fail("set_member_access")

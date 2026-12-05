@@ -137,11 +137,25 @@ async def test_failing_sources_mention_operator(repo, settings):
     assert last == "<@&9> 수집처 3회 연속 실패: fake" and mentions.roles
 
 
-async def test_updates_go_to_hook(repo, settings, raw):
+async def test_updates_go_to_apply_updates(repo, settings, raw):
     repo.kv_set("first_run_done", "1")
     bot, ch = await make_bot(repo, settings, [raw])
     await bot.run_and_publish()
+    seen: dict[str, list] = {"notes": [], "titles": [], "cards": []}
+
+    async def post_thread_note(cid, text):
+        seen["notes"].append((cid, text))
+
+    async def rename_thread(tid, name):
+        seen["titles"].append((tid, name))
+
+    async def edit_card(tid, mid, *, embed, view):
+        seen["cards"].append((tid, mid))
+
+    bot.post_thread_note = post_thread_note  # type: ignore[method-assign]
+    bot.rename_thread = rename_thread  # type: ignore[method-assign]
+    bot.edit_card = edit_card  # type: ignore[method-assign]
     bot.collectors = [FakeCollector([replace(raw, deadline=raw.deadline.replace(day=28))])]
     await bot.run_and_publish()
-    logs = [m for m, _ in ch["봇-로그"].sent]
-    assert any(m.startswith("공고 #1 변경: 마감 연장") for m in logs)
+    assert seen["notes"] == [(1, "마감 연장 12.17 → 12.28")]
+    assert seen["titles"][0][0] == 1000 and seen["cards"] == [(1000, 5001)]

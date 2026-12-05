@@ -1,18 +1,27 @@
-"""예약 작업: 마감 리마인드(매일 09:05), 주간 다이제스트(월요일 09:00)."""
+"""예약 작업: 마감 리마인드(매일 09:05), 주간 다이제스트(월요일 09:00), 사용량 보고(월요일 09:10),
+공고 변경 반영."""
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from contest_radar.core.dates import dday
+from contest_radar.core.dates import KST, dday, today_kst
 from contest_radar.core.text import truncate
-from contest_radar.discord_ui.cards import MSG_LIMIT, chunk_text
-from contest_radar.discord_ui.projects import schedule_items
+from contest_radar.discord_ui.cards import (
+    MSG_LIMIT,
+    build_change_note,
+    build_contest_embed,
+    chunk_text,
+    thread_title,
+)
+from contest_radar.discord_ui.projects import refresh_schedule_board, schedule_items
+from contest_radar.discord_ui.schedule import ProjectDates, build_event_specs
 from contest_radar.models import Contest
 
 logger = logging.getLogger(__name__)
 
+CH_LOG = "봇-로그"
 CH_REMIND = "마감-임박"
 CH_DIGEST = "주간-다이제스트"
 QUIET_WEEK = "이번 주는 조용하네요"
@@ -74,6 +83,94 @@ async def run_reminders(bot: Any, today: date) -> None:
             await bot.log(f"리마인드 #{c.id} 전송 실패: {e!r}")
             continue
         bot.repo.mark_reminder(c.id, _KIND[days])
+
+
+def build_usage_report(input_tokens: int, output_tokens: int) -> str:
+    """요금은 계산하지 않는다(단가가 바뀔 수 있다)."""
+    return f"지난 7일 LLM 사용량: 입력 {input_tokens} / 출력 {output_tokens} 토큰"
+
+
+async def run_usage_report(bot: Any, now: datetime) -> None:
+    used_in, used_out = bot.repo.llm_usage_since(now - timedelta(days=7))
+    await bot.send_to_channel(CH_LOG, build_usage_report(used_in, used_out))
+
+
+# --- 공고 변경 반영 ---
+_CARD_STATUSES = ("posted", "confirmed", "closed")
+_DATE_KEYS = ("deadline", "event_start")
+_EVENT_PREFIX = {"deadline": "[접수 마감]", "event_start": "[대회]"}
+_EVENTS_KEY = "_events_done"  # projects.py가 기록하는 이벤트 이름 목록(event_ids와 같은 순서)
+
+
+def _now() -> datetime:
+    return datetime.now(KST)
+
+
+async def _update_card(bot: Any, c: Contest, project_channel_id: int | None) -> None:
+    from contest_radar.discord_ui.views import contest_view  # views가 projects를 쓴다
+    if c.forum_thread_id is None or c.card_message_id is None:
+        return
+    await bot.rename_thread(c.forum_thread_id, thread_title(c))
+    embed = build_contest_embed(c, bot.repo.responses(c.id), today_kst(),
+                                project_channel_id=project_channel_id)
+    await bot.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
+                        view=contest_view(c.id, locked=c.status != "posted"))
+
+
+async def _move_events(bot: Any, c: Contest, changes: dict[str, tuple]) -> None:
+    """확정된 공고의 서버 이벤트 시간과 projects.dates를 고치고 `#일정` 보드를 갱신한다."""
+    repo = bot.repo
+    p = repo.get_project(c.id)
+    if p is None:
+        return
+    new = {k: changes[k][1] for k in _DATE_KEYS
+           if k in changes and isinstance(changes[k][1], date)}
+    if not new:
+        return
+    dates = {**p.dates, **{k: v.isoformat() for k, v in new.items()}}
+    d = ProjectDates.from_json(dates)
+    if d.event_start and d.event_end and d.event_end < d.event_start:
+        d.event_end = d.event_start  # 대회 시작이 종료보다 늦어지면 하루짜리로 둔다
+        dates["event_end"] = d.event_end.isoformat()
+    repo.update_project(c.id, dates=dates)
+
+    names: list[str] = list(p.dates.get(_EVENTS_KEY, []))
+    if len(names) != len(p.event_ids):
+        await bot.log(f"공고 #{c.id} 이벤트 기록이 맞지 않아 서버 이벤트는 고치지 못했어요")
+    else:
+        specs = build_event_specs(c.title, d, _now())
+        for key in new:
+            prefix = _EVENT_PREFIX[key]
+            idx = next((i for i, n in enumerate(names) if n.startswith(prefix)), None)
+            spec = next((s for s in specs if s.name.startswith(prefix)), None)
+            if idx is None or spec is None:
+                await bot.log(f"공고 #{c.id} {prefix} 이벤트를 고치지 않았어요"
+                              "(없거나 새 시작 시간이 이미 지났어요)")
+                continue
+            try:
+                await bot.edit_event(p.event_ids[idx], spec)
+            except Exception as e:  # 이벤트 하나가 막혀도 나머지는 고친다
+                logger.exception("이벤트 시간 수정 실패: %s", p.event_ids[idx])
+                await bot.log(f"공고 #{c.id} 이벤트({p.event_ids[idx]}) 시간 수정 실패: {e!r}")
+    await refresh_schedule_board(bot)
+
+
+async def apply_updates(bot: Any, updated: list[tuple[int, dict[str, tuple]]]) -> None:
+    """마감·대회일·상금 변경을 카드, 스레드 제목, 변경 댓글(멘션 없음), 서버 이벤트에 반영한다.
+    공고 하나가 실패해도 기록만 하고 다음으로 넘어간다."""
+    for cid, changes in updated:
+        try:
+            c = bot.repo.get(cid)
+            if c.status not in _CARD_STATUSES:
+                continue
+            p = bot.repo.get_project(cid)
+            await _update_card(bot, c, p.channel_id if p else None)
+            await bot.post_thread_note(cid, build_change_note(changes))
+            if c.status == "confirmed" and any(k in changes for k in _DATE_KEYS):
+                await _move_events(bot, c, changes)
+        except Exception as e:
+            logger.exception("공고 변경 반영 실패: %s", cid)
+            await bot.log(f"공고 #{cid} 변경 반영 실패: {e!r}")
 
 
 async def run_digest(bot: Any, today: date) -> None:

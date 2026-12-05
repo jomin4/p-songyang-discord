@@ -265,6 +265,7 @@ async def refresh_schedule_board(bot: ProjectHost) -> None:
 # --- 실제 디스코드 어댑터 (수동 확인 대상) ---
 _REASON = "contest-radar 확정"
 _TEAM_REASON = "contest-radar 팀 변경/종료"
+_UPDATE_REASON = "contest-radar 공고 변경"
 _NO_MENTIONS = discord.AllowedMentions.none()
 _USER_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
 _MEMBER_PERMS = discord.PermissionOverwrite(view_channel=True, send_messages=True,
@@ -365,6 +366,20 @@ class DiscordProjectOps:
                                                               allowed_mentions=_NO_MENTIONS)
         except discord.NotFound:  # 카드가 지워졌으면 확정을 막지 않고 기록만 한다
             logger.warning("카드 메시지 없음: thread=%s message=%s", thread_id, message_id)
+
+    # --- 공고 변경 반영(jobs.apply_updates) ---
+    async def rename_thread(self, thread_id: int, name: str) -> None:
+        thread = await self._messageable(thread_id)
+        await thread.edit(name=name)
+
+    async def edit_event(self, event_id: int, spec: EventSpec) -> None:
+        guild = await self._guild()
+        try:
+            event = guild.get_scheduled_event(event_id) or await guild.fetch_scheduled_event(
+                event_id)
+            await event.edit(start_time=spec.start, end_time=spec.end, reason=_UPDATE_REASON)
+        except discord.NotFound:  # 이미 끝나서 지워진 이벤트
+            logger.warning("서버 이벤트 없음: %s", event_id)
 
     # --- 팀 변경·종료(project_cmds) ---
     async def set_member_access(self, channel_id: int, user_id: int, allow: bool) -> None:

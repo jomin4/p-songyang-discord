@@ -180,6 +180,73 @@ async def run_setup(guild: discord.Guild, repo: Repo) -> list[SetupAction]:
     return plan
 
 
+ALERT_ROLES: tuple[str, ...] = tuple(TAG_ROLE.values())  # 해커톤, 보안, 게임, 웹앱, AI
+
+
+def role_changes(selected: set[str], current: set[str]) -> tuple[set[str], set[str]]:
+    """(부여할 역할, 회수할 역할). 알림 역할 다섯 개만 다룬다."""
+    wanted = selected & set(ALERT_ROLES)
+    owned = current & set(ALERT_ROLES)
+    return wanted - owned, owned - wanted
+
+
+class _AlertSelect(discord.ui.Select):
+    def __init__(self, repo: Repo, member: discord.Member) -> None:
+        owned = {r.id for r in member.roles}
+        options = [discord.SelectOption(
+            label=name, value=name,
+            default=(rid := repo.kv_get(f"role:{name}")) is not None and int(rid) in owned)
+            for name in ALERT_ROLES]
+        super().__init__(placeholder="받고 싶은 알림을 고르세요", min_values=0,
+                         max_values=len(options), options=options)
+        self.repo = repo
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        member = interaction.user
+        guild = interaction.guild
+        if not isinstance(member, discord.Member) or guild is None:
+            return
+        have = {name for name in ALERT_ROLES
+                if (rid := self.repo.kv_get(f"role:{name}")) and int(rid) in
+                {r.id for r in member.roles}}
+        add, remove = role_changes(set(self.values), have)
+
+        def roles_of(names: set[str]) -> list[discord.Role]:
+            out = []
+            for n in sorted(names):
+                rid = self.repo.kv_get(f"role:{n}")
+                role = guild.get_role(int(rid)) if rid else None
+                if role is not None:
+                    out.append(role)
+            return out
+
+        if add:
+            await member.add_roles(*roles_of(add), reason=_ALERT_REASON)
+        if remove:
+            await member.remove_roles(*roles_of(remove), reason=_ALERT_REASON)
+        chosen = ", ".join(n for n in ALERT_ROLES if n in set(self.values)) or "없음"
+        await interaction.response.edit_message(content=f"알림 설정을 저장했어요: {chosen}",
+                                                view=None)
+
+
+_ALERT_REASON = "contest-radar /알림설정"
+
+
+def make_alert_command(repo: Repo) -> app_commands.Command:
+    @app_commands.command(name="알림설정", description="받고 싶은 공고 알림 역할을 고릅니다")
+    @app_commands.guild_only()
+    async def alerts(interaction: discord.Interaction) -> None:
+        member = interaction.user
+        if not isinstance(member, discord.Member):
+            return
+        view = discord.ui.View(timeout=300)
+        view.add_item(_AlertSelect(repo, member))
+        await interaction.response.send_message("알림 받을 분야를 고르세요", view=view,
+                                                ephemeral=True)
+
+    return alerts
+
+
 def make_setup_command(repo: Repo) -> app_commands.Command:
     @app_commands.command(name="설치", description="공모전 레이더 채널·역할·포럼 태그를 만듭니다")
     @app_commands.guild_only()
