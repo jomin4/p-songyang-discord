@@ -20,7 +20,7 @@ from contest_radar.db import Repo
 from contest_radar.discord_ui.cards import (
     SOURCE_NAMES,
     MSG_LIMIT,
-    _chunk,  # 줄 단위 2000자 묶기(카드 모듈과 같은 규칙)
+    chunk_text,  # 줄 단위 2000자 묶기(카드 모듈과 같은 규칙)
     build_backlog_message,
     build_change_note,
     build_contest_embed,
@@ -171,7 +171,7 @@ class RadarBot(commands.Bot):
         logger.info(msg)
         try:
             ch = await self._channel(CH_LOG)
-            for part in _chunk([truncate(line, MSG_LIMIT) for line in msg.splitlines()]):
+            for part in chunk_text([truncate(line, MSG_LIMIT) for line in msg.splitlines()]):
                 await ch.send(part, allowed_mentions=allowed_mentions)
         except Exception:  # 로그 채널 문제로 수집이 멈추지 않게 한다
             logger.exception("#봇-로그 전송 실패")
@@ -249,5 +249,5 @@ class RadarBot(commands.Bot):
         if not ids:
             return
         ch = await self._channel(CH_EXCLUDED)
-        for part in _chunk([excluded_line(self.repo.get(cid)) for cid in ids]):
+        for part in chunk_text([excluded_line(self.repo.get(cid)) for cid in ids]):
             await ch.send(part, allowed_mentions=_NO_MENTIONS)

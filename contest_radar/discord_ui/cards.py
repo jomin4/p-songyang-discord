@@ -104,7 +104,7 @@ def _fit(c: Contest) -> int:
     return c.classification.fit_score if c.classification else 0
 
 
-def _chunk(lines: list[str], header: str = "") -> list[str]:
+def chunk_text(lines: list[str], header: str = "") -> list[str]:
     out: list[str] = []
     cur = header
     for line in lines:
@@ -128,7 +128,7 @@ def build_backlog_message(contests: list[Contest], today: date, min_days: int) -
             f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · 마감 {dday(c.deadline, today)} · 적합도 {_fit(c)}"
         )
     header = "관심 있는 공고는 `/공모전 게시 <id>`로 카드를 올릴 수 있어요."
-    return _chunk(lines, header) if lines else [header]
+    return chunk_text(lines, header) if lines else [header]
 
 
 def build_mention_batches(contests: list[Contest], role_ids: dict[Tag, int], min_fit: int) -> list[str]:
