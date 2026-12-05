@@ -63,3 +63,56 @@ async def test_robots_checked_with_bot_user_agent(respx_mock):
     async with httpx.AsyncClient() as c:
         with pytest.raises(base.RobotsDisallowed):
             await base.polite_get(c, "https://u.test/a")
+
+
+def _fake_throttle(min_interval=1.0):
+    now = [100.0]
+    sleeps: list[float] = []
+
+    async def fake_sleep(s):
+        sleeps.append(s)
+        now[0] += s
+
+    return base.HostThrottle(min_interval=min_interval, clock=lambda: now[0], sleep=fake_sleep), now, sleeps
+
+
+@pytest.mark.real_robots
+async def test_crawl_delay_is_honored(respx_mock):
+    respx_mock.get("https://c.test/robots.txt").respond(text="User-agent: *\nCrawl-delay: 5\n")
+    respx_mock.get(url__regex=r"https://c\.test/p.*").respond(text="ok")
+    th, _, sleeps = _fake_throttle()
+    async with httpx.AsyncClient() as c:
+        await base.polite_get(c, "https://c.test/p1", throttle=th)
+        await base.polite_get(c, "https://c.test/p2", throttle=th)
+    assert sleeps and abs(sleeps[-1] - 5.0) < 1e-9
+
+
+@pytest.mark.real_robots
+async def test_robots_cache_expires_after_ttl(respx_mock):
+    robots = respx_mock.get("https://t.test/robots.txt").respond(text="User-agent: *\nDisallow:\n")
+    respx_mock.get("https://t.test/a").respond(text="ok")
+    th, now, _ = _fake_throttle()
+    async with httpx.AsyncClient() as c:
+        await base.polite_get(c, "https://t.test/a", throttle=th)
+        now[0] += base.ROBOTS_TTL_SECONDS - 10
+        await base.polite_get(c, "https://t.test/a", throttle=th)
+        assert robots.call_count == 1
+        now[0] += 20
+        await base.polite_get(c, "https://t.test/a", throttle=th)
+        assert robots.call_count == 2
+
+
+@pytest.mark.real_robots
+async def test_robots_failures_and_5xx_not_cached_but_404_is(respx_mock):
+    respx_mock.get("https://f.test/a").respond(text="ok")
+    respx_mock.get("https://s.test/a").respond(text="ok")
+    respx_mock.get("https://n.test/a").respond(text="ok")
+    fail = respx_mock.get("https://f.test/robots.txt").mock(side_effect=httpx.ConnectError("x"))
+    srv = respx_mock.get("https://s.test/robots.txt").respond(503)
+    nf = respx_mock.get("https://n.test/robots.txt").respond(404)
+    th, _, _ = _fake_throttle(0)
+    async with httpx.AsyncClient() as c:
+        for host in "fsn":
+            await base.polite_get(c, f"https://{host}.test/a", throttle=th)
+            await base.polite_get(c, f"https://{host}.test/a", throttle=th)
+    assert fail.call_count == 2 and srv.call_count == 2 and nf.call_count == 1

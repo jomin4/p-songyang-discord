@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Protocol
@@ -61,12 +62,13 @@ class HostThrottle:
         self._last: dict[str, float] = {}
         self._locks: dict[str, asyncio.Lock] = {}
 
-    async def wait(self, host: str) -> None:
+    async def wait(self, host: str, min_interval: float | None = None) -> None:
+        interval = self.min_interval if min_interval is None else min_interval
         lock = self._locks.setdefault(host, asyncio.Lock())
         async with lock:
             last = self._last.get(host)
             if last is not None:
-                delay = self.min_interval - (self._clock() - last)
+                delay = interval - (self._clock() - last)
                 if delay > 0:
                     await self._sleep(delay)
             self._last[host] = self._clock()
@@ -75,8 +77,17 @@ class HostThrottle:
 _throttle = HostThrottle()
 
 
-# 호스트별 robots.txt 파서. None이면 robots.txt가 없거나 못 읽었다는 뜻이므로 전부 허용한다.
-_robots: dict[str, RobotFileParser | None] = {}
+ROBOTS_TTL_SECONDS = 24 * 3600
+
+
+@dataclass
+class _RobotsEntry:
+    parser: RobotFileParser | None  # None이면 robots.txt가 없다는 뜻이므로 전부 허용한다
+    crawl_delay: float
+    expires: float
+
+
+_robots: dict[str, _RobotsEntry] = {}
 _robots_allow_all = False
 
 
@@ -89,20 +100,29 @@ def reset_robots_cache(*, allow_all: bool = False) -> None:
 
 async def _robots_for(
     client: httpx.AsyncClient, scheme: str, host: str, throttle: HostThrottle
-) -> RobotFileParser | None:
-    if host in _robots:
-        return _robots[host]
-    parser: RobotFileParser | None = None
+) -> _RobotsEntry:
+    now = throttle._clock()
+    cached = _robots.get(host)
+    if cached is not None and cached.expires > now:
+        return cached
     try:
         await throttle.wait(host)
         resp = await client.get(f"{scheme}://{host}/robots.txt")
-        if resp.status_code == 200:
-            parser = RobotFileParser()
-            parser.parse(resp.text.splitlines())
     except httpx.HTTPError:
-        log.warning("robots.txt 가져오기 실패, 허용으로 처리: %s", host)
-    _robots[host] = parser
-    return parser
+        log.warning("robots.txt 가져오기 실패, 이번만 허용으로 처리: %s", host)
+        return _RobotsEntry(None, 0.0, 0.0)
+    if resp.status_code >= 500:
+        log.warning("robots.txt %s 응답, 이번만 허용으로 처리: %s", resp.status_code, host)
+        return _RobotsEntry(None, 0.0, 0.0)
+    parser: RobotFileParser | None = None
+    delay = 0.0
+    if resp.status_code == 200:
+        parser = RobotFileParser()
+        parser.parse(resp.text.splitlines())
+        delay = float(parser.crawl_delay(USER_AGENT) or 0)
+    entry = _RobotsEntry(parser, delay, throttle._clock() + ROBOTS_TTL_SECONDS)
+    _robots[host] = entry
+    return entry
 
 
 async def polite_get(
@@ -111,9 +131,11 @@ async def polite_get(
     th = throttle or _throttle
     parts = urlsplit(url)
     host = parts.netloc.lower()
+    interval = None
     if not _robots_allow_all:
-        parser = await _robots_for(client, parts.scheme or "https", host, th)
-        if parser is not None and not parser.can_fetch(USER_AGENT, url):
+        entry = await _robots_for(client, parts.scheme or "https", host, th)
+        if entry.parser is not None and not entry.parser.can_fetch(USER_AGENT, url):
             raise RobotsDisallowed(url)
-    await th.wait(host)
+        interval = max(th.min_interval, entry.crawl_delay)
+    await th.wait(host, interval)
     return await client.get(url, **kw)
