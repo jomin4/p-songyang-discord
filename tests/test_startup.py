@@ -23,6 +23,6 @@ def test_required_env_ok(tmp_path):
 
 def test_build_collectors_enabled_and_registered_only(settings):
     s = settings.model_copy(update={"sources": {
-        "devpost": True, "ctftime": False, "dev_event": True, "wevity": True}})
+        "devpost": True, "ctftime": False, "dev_event": True, "no_such_source": True}})
     names = [c.name for c in build_collectors(s)]
-    assert names == ["devpost", "dev_event"]  # wevity는 아직 수집기가 없어 건너뛴다
+    assert names == ["devpost", "dev_event"]  # 구현되지 않은 수집처는 건너뛴다
