@@ -1,0 +1,69 @@
+from datetime import date
+
+import pytest
+from conftest import fixture_text
+
+from contest_radar.collectors import wevity
+from contest_radar.collectors.base import REGISTRY, make_client
+from contest_radar.collectors.wevity import WevityCollector, detail_url
+
+TODAY = date(2026, 12, 5)
+LIST_RE = r"^https://www\.wevity\.com/\?c=find&s=1&gub=1&cidx=20(&gp=\d+)?$"
+
+
+def _routes(respx_mock, *, detail_589_status: int = 200):
+    lst = respx_mock.get(url__regex=LIST_RE).respond(text=fixture_text("wevity_list.html"))
+    d682 = respx_mock.get(detail_url("112682")).respond(text=fixture_text("wevity_detail_112682.html"))
+    d589 = respx_mock.get(detail_url("112589")).respond(
+        status_code=detail_589_status, text=fixture_text("wevity_detail_112589.html")
+    )
+    d601 = respx_mock.get(detail_url("112601")).respond(status_code=404)
+    return lst, d682, d589, d601
+
+
+async def _fetch(respx_mock, **kw):
+    routes = _routes(respx_mock, **kw)
+    async with make_client() as c:
+        return await WevityCollector().fetch(c, TODAY), routes
+
+
+async def test_parses_items_and_skips_closed(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    assert len(items) == 3
+    assert all(i.title and i.source_url.startswith("https://www.wevity.com/") for i in items)
+    assert all(i.source == "wevity" and i.region == "domestic" for i in items)
+    assert not any("AutoRAG" in i.title for i in items)  # 마감된 공고
+    assert all(i.deadline is not None for i in items)
+
+
+async def test_detail_page_gives_period_and_organizer(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    by_title = {i.title: i for i in items}
+    kvic = by_title["한국벤처투자 스타트업에 날개를 대국민 AI 영상 공모전"]
+    assert kvic.deadline == date(2026, 12, 29)
+    assert kvic.organizer == "한국벤처투자 / 한국벤처투자"
+    assert kvic.category_hint.startswith("광고/마케팅") and "웹/모바일/IT" in kvic.category_hint
+    assert kvic.prize_text == "총 상금 1천만원이하, 1등 상금 100만원"
+    assert "모태펀드" in kvic.description
+    # 연도를 넘기는 접수 기간
+    newtake = next(i for i in items if i.title.startswith("뉴테이크"))
+    assert newtake.deadline == date(2027, 1, 5)
+    assert newtake.organizer == "뉴테이크 / ㈜스튜디오프리윌루전(AI-Kive)"
+
+
+async def test_detail_failure_falls_back_to_list_dday(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    esg = next(i for i in items if "사학연금" in i.title)
+    assert esg.deadline == date(2026, 12, 9)  # 목록의 D-4
+    assert esg.organizer == "사립학교교직원연금공단"
+
+
+async def test_detail_requests_are_capped(respx_mock, monkeypatch):
+    monkeypatch.setattr(wevity, "MAX_DETAILS", 1)
+    _, (_, d682, d589, d601) = await _fetch(respx_mock)
+    assert d682.called and not d589.called and not d601.called
+
+
+def test_registered():
+    import contest_radar.collectors.wevity  # noqa: F401
+    assert "wevity" in REGISTRY
