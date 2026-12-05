@@ -27,3 +27,4 @@ packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "co
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = ["real_robots: robots.txt 확인을 끄지 않는다(기본은 전부 허용)"]

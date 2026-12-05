@@ -7,11 +7,21 @@ from pathlib import Path
 
 import pytest
 
+from contest_radar.collectors import base
 from contest_radar.config import Settings
 from contest_radar.db import Repo
 from contest_radar.models import Classification, Contest, RawContest, Tag
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_waiting(request, monkeypatch):
+    """요청 간격 sleep을 없애고 robots.txt 확인은 기본으로 꺼 둔다(real_robots 마커로 켠다)."""
+    monkeypatch.setattr(base, "_throttle", base.HostThrottle(min_interval=0))
+    base.reset_robots_cache(allow_all="real_robots" not in request.keywords)
+    yield
+    base.reset_robots_cache()
 
 
 @pytest.fixture
