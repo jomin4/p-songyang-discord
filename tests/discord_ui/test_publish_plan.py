@@ -69,14 +69,21 @@ def test_register_jobs():
 
     async def job() -> None: ...
 
-    register_jobs(sched, job)
-    jobs = sched.get_jobs()
+    register_jobs(sched, job, job, job)
+    jobs = {j.id: j for j in sched.get_jobs()}
     assert COLLECT_HOURS == (9, 13, 18, 22)
-    assert sorted(j.id for j in jobs) == ["collect_09", "collect_13", "collect_18", "collect_22"]
-    for j in jobs:
+    assert sorted(jobs) == ["collect_09", "collect_13", "collect_18", "collect_22",
+                            "digest", "reminder"]
+    for h in COLLECT_HOURS:
+        j = jobs[f"collect_{h:02d}"]
         fields = {f.name: str(f) for f in j.trigger.fields}
-        assert fields["hour"] == str(int(j.id[-2:])) and fields["minute"] == "0"
+        assert fields["hour"] == str(h) and fields["minute"] == "0"
+    for j in jobs.values():
         assert str(j.trigger.timezone) == "Asia/Seoul"
+    r = {f.name: str(f) for f in jobs["reminder"].trigger.fields}
+    assert (r["hour"], r["minute"]) == ("9", "5")
+    d = {f.name: str(f) for f in jobs["digest"].trigger.fields}
+    assert (d["day_of_week"], d["hour"], d["minute"]) == ("mon", "9", "0")
 
 
 def test_excluded_line_truncates_long_title(contest):

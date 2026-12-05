@@ -28,7 +28,8 @@ from contest_radar.models import TAG_ROLE, Contest
 
 __all__ = ["PROJECT_THREADS", "ProjectDates", "ProjectHost", "DiscordProjectOps",
            "channel_marker", "channel_overwrites_plan", "confirm_project", "kickoff_message",
-           "event_description", "project_channel_name", "refresh_schedule_board"]
+           "event_description", "project_channel_name", "refresh_schedule_board",
+           "schedule_items"]
 
 logger = logging.getLogger(__name__)
 
@@ -233,15 +234,21 @@ async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],
     return ch
 
 
-async def refresh_schedule_board(bot: ProjectHost) -> None:
-    """확정된 프로젝트들로 `#일정` 보드를 다시 그린다. 보드 메시지가 없으면 새로 보내고 고정한다."""
-    repo = bot.repo
+def schedule_items(repo: Repo) -> list[tuple[date, str, list[int]]]:
+    """확정된 프로젝트들의 일정 항목. `#일정` 보드와 주간 다이제스트가 함께 쓴다."""
     items: list[tuple[date, str, list[int]]] = []
     for c in repo.contests_with_status("confirmed"):
         p = repo.get_project(c.id)
         if p is not None:
             items += board_items(truncate(c.title, 80), ProjectDates.from_json(p.dates),
                                  p.member_ids)
+    return items
+
+
+async def refresh_schedule_board(bot: ProjectHost) -> None:
+    """확정된 프로젝트들로 `#일정` 보드를 다시 그린다. 보드 메시지가 없으면 새로 보내고 고정한다."""
+    repo = bot.repo
+    items = schedule_items(repo)
     content = truncate(render_schedule_board(items, _now().date()), MSG_LIMIT)
     raw_ch = repo.kv_get(f"ch:{CH_SCHEDULE}")
     if raw_ch is None:

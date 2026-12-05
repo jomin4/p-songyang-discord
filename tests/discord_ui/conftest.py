@@ -1,6 +1,7 @@
 """디스코드 UI 테스트용 가짜 객체. 실제 디스코드 호출은 없다."""
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,6 +18,9 @@ class FakeBot:
 
     def __init__(self, repo: Repo) -> None:
         self.repo = repo
+        self.settings = SimpleNamespace(guild_id=1)
+        self.sent: dict[str, list[str]] = {}
+        self.sent_pings: dict[str, list[bool]] = {}
         self.channels: list[dict[str, Any]] = []
         self.messages: dict[int, dict[str, Any]] = {}
         self.edits: list[tuple[int, int, str]] = []
@@ -46,6 +50,11 @@ class FakeBot:
 
     def sent_to(self, channel_id: int) -> list[dict[str, Any]]:
         return [m for m in self.messages.values() if m["channel_id"] == channel_id]
+
+    async def send_to_channel(self, name: str, content: str, *, ping_users: bool = False) -> None:
+        self._maybe_fail("send_to_channel")
+        self.sent.setdefault(name, []).append(content)
+        self.sent_pings.setdefault(name, []).append(ping_users)
 
     async def log(self, msg: str, **kw: Any) -> None:
         self.logs.append(msg)

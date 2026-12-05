@@ -28,6 +28,7 @@ from contest_radar.discord_ui.cards import (
     forum_tag_names,
     thread_title,
 )
+from contest_radar.discord_ui.jobs import run_digest, run_reminders
 from contest_radar.discord_ui.project_cmds import make_project_group, make_team_group
 from contest_radar.discord_ui.projects import DiscordProjectOps
 from contest_radar.discord_ui.setup_cmd import FORUM_NAME, OPERATOR_ROLE, make_setup_command
@@ -43,13 +44,13 @@ CH_ALERT = "새-공고-알림"
 CH_EXCLUDED = "제외된-공고"
 
 COLLECT_HOURS = (9, 13, 18, 22)
-# 다른 태스크가 register_jobs에 붙일 예약(KST). 지금은 등록하지 않는다.
-REMINDER_CRON = {"hour": 9, "minute": 5}                      # Task 14: 마감 리마인드
-DIGEST_CRON = {"day_of_week": "mon", "hour": 9, "minute": 0}  # Task 15: 주간 다이제스트
+REMINDER_CRON = {"hour": 9, "minute": 5}                      # 마감 리마인드
+DIGEST_CRON = {"day_of_week": "mon", "hour": 9, "minute": 0}  # 주간 다이제스트
 USAGE_REPORT_CRON = {"day_of_week": "mon", "hour": 9, "minute": 10}  # Task 15: 토큰 사용량 보고
 
 _NO_MENTIONS = discord.AllowedMentions.none()
 _ROLE_MENTIONS = discord.AllowedMentions(everyone=False, users=False, roles=True)
+_USER_MENTIONS = discord.AllowedMentions(everyone=False, users=True, roles=False)
 
 
 # --- 순수 함수: 무엇을 어느 채널에 보낼지 ---
@@ -92,12 +93,17 @@ def forum_tag_ids(names: Iterable[str], repo: Repo) -> list[int]:
     return [int(v) for n in names if (v := repo.kv_get(f"forumtag:{n}"))]
 
 
-def register_jobs(scheduler: AsyncIOScheduler, collect: Callable[[], Awaitable[None]]) -> None:
+def register_jobs(scheduler: AsyncIOScheduler, collect: Callable[[], Awaitable[None]],
+                  remind: Callable[[], Awaitable[None]],
+                  digest: Callable[[], Awaitable[None]]) -> None:
     for h in COLLECT_HOURS:
         scheduler.add_job(collect, CronTrigger(hour=h, minute=0, timezone=KST),
                           id=f"collect_{h:02d}", replace_existing=True)
-    # Task 14: scheduler.add_job(remind, CronTrigger(**REMINDER_CRON, timezone=KST), id="reminder")
-    # Task 15: digest(DIGEST_CRON, id="digest"), usage report(USAGE_REPORT_CRON, id="usage_report")
+    scheduler.add_job(remind, CronTrigger(**REMINDER_CRON, timezone=KST),
+                      id="reminder", replace_existing=True)
+    scheduler.add_job(digest, CronTrigger(**DIGEST_CRON, timezone=KST),
+                      id="digest", replace_existing=True)
+    # Task 15: usage report(USAGE_REPORT_CRON, id="usage_report")
 
 
 # --- 봇 ---
@@ -126,7 +132,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         self.tree.add_command(make_project_group(self), guild=guild)
         self.tree.on_error = self._on_app_command_error
         await self.tree.sync(guild=guild)
-        register_jobs(self.scheduler, self.run_and_publish)
+        register_jobs(self.scheduler, self.run_and_publish, self.remind, self.digest)
         self.scheduler.start()
 
     async def close(self) -> None:
@@ -181,6 +187,24 @@ class RadarBot(DiscordProjectOps, commands.Bot):
                 await ch.send(part, allowed_mentions=allowed_mentions)
         except Exception:  # 로그 채널 문제로 수집이 멈추지 않게 한다
             logger.exception("#봇-로그 전송 실패")
+
+    async def send_to_channel(self, name: str, content: str, *, ping_users: bool = False) -> None:
+        ch = await self._channel(name)
+        await ch.send(content, allowed_mentions=_USER_MENTIONS if ping_users else _NO_MENTIONS)
+
+    async def remind(self) -> None:
+        try:
+            await run_reminders(self, today_kst())
+        except Exception as e:  # 예약 작업이 조용히 죽지 않게 남긴다
+            logger.exception("리마인드 실행 실패")
+            await self.log(f"리마인드 실행 실패: {e!r}")
+
+    async def digest(self) -> None:
+        try:
+            await run_digest(self, today_kst())
+        except Exception as e:
+            logger.exception("주간 다이제스트 실행 실패")
+            await self.log(f"주간 다이제스트 실행 실패: {e!r}")
 
     async def post_contest(self, contest_id: int) -> None:
         c = self.repo.get(contest_id)

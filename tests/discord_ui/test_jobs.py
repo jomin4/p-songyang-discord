@@ -1,0 +1,69 @@
+from dataclasses import replace
+from datetime import date
+
+from contest_radar.discord_ui.jobs import QUIET_WEEK, build_digest, build_reminder, run_digest, run_reminders
+
+
+async def test_reminder_sent_once(fake_bot, repo, posted_id_deadline_in_7_days):
+    cid = posted_id_deadline_in_7_days
+    repo.set_post(cid, 555, 556)
+    repo.upsert_response(cid, 1, "join", None)
+    await run_reminders(fake_bot, date(2026, 12, 5))
+    await run_reminders(fake_bot, date(2026, 12, 5))
+    sent = fake_bot.sent["마감-임박"]
+    assert len(sent) == 1 and "<@1>" in sent[0]
+    assert "https://discord.com/channels/1/555" in sent[0] and "D-7" in sent[0]
+    assert fake_bot.sent_pings["마감-임박"] == [True]
+
+
+async def test_d3_after_d7(fake_bot, repo, posted_id_deadline_in_7_days):
+    cid = posted_id_deadline_in_7_days
+    repo.set_post(cid, 555, 556)
+    repo.upsert_response(cid, 1, "join", None)
+    await run_reminders(fake_bot, date(2026, 12, 5))
+    await run_reminders(fake_bot, date(2026, 12, 9))
+    assert len(fake_bot.sent["마감-임박"]) == 2 and "D-3" in fake_bot.sent["마감-임박"][1]
+
+
+async def test_failed_send_not_marked(fake_bot, repo, posted_id_deadline_in_7_days):
+    cid = posted_id_deadline_in_7_days
+    repo.set_post(cid, 555, 556)
+    repo.upsert_response(cid, 1, "join", None)
+    fake_bot.fail_once.add("send_to_channel")
+    await run_reminders(fake_bot, date(2026, 12, 5))
+    assert fake_bot.sent.get("마감-임박", []) == [] and fake_bot.logs
+    await run_reminders(fake_bot, date(2026, 12, 5))
+    assert len(fake_bot.sent["마감-임박"]) == 1
+
+
+async def test_no_reminder_without_joiners(fake_bot, repo, posted_id_deadline_in_7_days):
+    await run_reminders(fake_bot, date(2026, 12, 5))
+    assert fake_bot.sent.get("마감-임박", []) == []
+
+
+def test_build_reminder_format(contest):
+    msg = build_reminder(contest, 7, [1, 2], "https://x")
+    assert msg == f"⏰ D-7 · {contest.title} — <@1> <@2> 아직 확정 전이에요. 카드: https://x"
+
+
+def test_digest_week_window(contest):
+    mon = date(2026, 12, 7)
+    inside = replace(contest, id=1, deadline=date(2026, 12, 13))
+    outside = replace(contest, id=2, deadline=date(2026, 12, 14), title="다음주 대회")
+    out = build_digest([inside, outside], [], mon)
+    assert inside.title in out and outside.title not in out and "D-6" in out
+
+
+def test_digest_quiet_and_schedule(contest):
+    mon = date(2026, 12, 7)
+    assert build_digest([], [], mon) == QUIET_WEEK
+    out = build_digest([], [(date(2026, 12, 9), "[제출] 앱", [5]), (date(2026, 12, 20), "[제출] 먼", [])], mon)
+    assert "<@5>" in out and "[제출] 앱" in out and "먼" not in out
+
+
+async def test_run_digest_no_ping(fake_bot, repo, posted_id_deadline_in_7_days):
+    cid = posted_id_deadline_in_7_days  # 마감 12-12(토)
+    repo.upsert_response(cid, 1, "join", None)
+    await run_digest(fake_bot, date(2026, 12, 7))
+    out = fake_bot.sent["주간-다이제스트"]
+    assert "참여 희망 1명" in out[0] and fake_bot.sent_pings["주간-다이제스트"] == [False]
