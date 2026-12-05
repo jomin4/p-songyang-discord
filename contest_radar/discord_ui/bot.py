@@ -28,6 +28,7 @@ from contest_radar.discord_ui.cards import (
     forum_tag_names,
     thread_title,
 )
+from contest_radar.discord_ui.project_cmds import make_project_group, make_team_group
 from contest_radar.discord_ui.projects import DiscordProjectOps
 from contest_radar.discord_ui.setup_cmd import FORUM_NAME, OPERATOR_ROLE, make_setup_command
 from contest_radar.discord_ui.views import ContestButton, contest_view, is_operator
@@ -121,6 +122,8 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         guild = discord.Object(id=self.settings.guild_id)
         self.tree.add_command(make_setup_command(self.repo), guild=guild)
         self.tree.add_command(self._collect_group(), guild=guild)
+        self.tree.add_command(make_team_group(self), guild=guild)
+        self.tree.add_command(make_project_group(self), guild=guild)
         self.tree.on_error = self._on_app_command_error
         await self.tree.sync(guild=guild)
         register_jobs(self.scheduler, self.run_and_publish)

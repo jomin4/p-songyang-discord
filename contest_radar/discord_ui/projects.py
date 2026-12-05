@@ -28,7 +28,7 @@ from contest_radar.models import TAG_ROLE, Contest
 
 __all__ = ["PROJECT_THREADS", "ProjectDates", "ProjectHost", "DiscordProjectOps",
            "channel_marker", "channel_overwrites_plan", "confirm_project", "kickoff_message",
-           "project_channel_name", "refresh_schedule_board"]
+           "event_description", "project_channel_name", "refresh_schedule_board"]
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,12 @@ def kickoff_message(c: Contest, d: ProjectDates, member_ids: list[int],
     lines += ["", "**제출물 체크리스트**", "- [ ] 참가 신청", "- [ ] 팀 구성 확정",
               "- [ ] 최종 제출"]
     return "\n".join(lines)
+
+
+def event_description(c: Contest, member_ids: list[int], channel_id: int) -> str:
+    """서버 이벤트 설명(팀원 멘션 줄 포함). 확정과 팀원 변경이 같은 문구를 쓴다."""
+    mentions = " ".join(f"<@{m}>" for m in member_ids)
+    return truncate(f"팀원: {mentions}\n프로젝트 채널: <#{channel_id}>\n{c.source_url}", 1000)
 
 
 # --- 어댑터 인터페이스 ---
@@ -200,8 +206,7 @@ async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],
             p = _save(repo, contest_id, f"thread:{i}")
 
     if "events" not in _steps(p):
-        mentions = " ".join(f"<@{m}>" for m in members)
-        desc = truncate(f"팀원: {mentions}\n프로젝트 채널: <#{ch}>\n{c.source_url}", 1000)
+        desc = event_description(c, members, ch)
         for spec in build_event_specs(c.title, d, _now()):
             made = list(p.dates.get(_EVENTS_KEY, []))
             if spec.name in made:
@@ -252,6 +257,7 @@ async def refresh_schedule_board(bot: ProjectHost) -> None:
 
 # --- 실제 디스코드 어댑터 (수동 확인 대상) ---
 _REASON = "contest-radar 확정"
+_TEAM_REASON = "contest-radar 팀 변경/종료"
 _NO_MENTIONS = discord.AllowedMentions.none()
 _USER_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
 _MEMBER_PERMS = discord.PermissionOverwrite(view_channel=True, send_messages=True,
@@ -352,3 +358,35 @@ class DiscordProjectOps:
                                                               allowed_mentions=_NO_MENTIONS)
         except discord.NotFound:  # 카드가 지워졌으면 확정을 막지 않고 기록만 한다
             logger.warning("카드 메시지 없음: thread=%s message=%s", thread_id, message_id)
+
+    # --- 팀 변경·종료(project_cmds) ---
+    async def set_member_access(self, channel_id: int, user_id: int, allow: bool) -> None:
+        ch = await self._messageable(channel_id)
+        if allow:
+            guild = await self._guild()
+            member = guild.get_member(user_id) or await guild.fetch_member(user_id)
+            await ch.set_permissions(member, overwrite=_MEMBER_PERMS, reason=_TEAM_REASON)
+            return
+        client: Any = self
+        try:
+            await client.http.delete_channel_permissions(channel_id, user_id,
+                                                         reason=_TEAM_REASON)
+        except discord.NotFound:  # 이미 권한이 없다
+            pass
+
+    async def edit_event_description(self, event_id: int, description: str) -> None:
+        guild = await self._guild()
+        try:
+            event = guild.get_scheduled_event(event_id) or await guild.fetch_scheduled_event(
+                event_id)
+            await event.edit(description=description, reason=_TEAM_REASON)
+        except discord.NotFound:  # 이미 끝나서 지워진 이벤트
+            logger.warning("서버 이벤트 없음: %s", event_id)
+
+    async def move_channel(self, channel_id: int, category_id: int) -> None:
+        ch = await self._messageable(channel_id)
+        guild = await self._guild()
+        category = guild.get_channel(category_id)
+        if not isinstance(category, discord.CategoryChannel):
+            raise RuntimeError(f"카테고리({category_id})를 찾지 못했어요")
+        await ch.edit(category=category, sync_permissions=False, reason=_TEAM_REASON)

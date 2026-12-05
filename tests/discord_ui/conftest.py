@@ -25,6 +25,9 @@ class FakeBot:
         self.events: list[tuple[EventSpec, str]] = []
         self.cards: list[dict[str, Any]] = []
         self.logs: list[str] = []
+        self.access: list[tuple[int, int, bool]] = []
+        self.event_edits: list[tuple[int, str]] = []
+        self.moves: list[tuple[int, int]] = []
         self.fail_once: set[str] = set()
         self._next_id = 10_000
 
@@ -92,6 +95,18 @@ class FakeBot:
         self._maybe_fail("edit_card")
         self.cards.append({"thread_id": thread_id, "message_id": message_id,
                            "embed": embed, "view": view})
+
+    async def set_member_access(self, channel_id: int, user_id: int, allow: bool) -> None:
+        self._maybe_fail("set_member_access")
+        self.access.append((channel_id, user_id, allow))
+
+    async def edit_event_description(self, event_id: int, description: str) -> None:
+        self._maybe_fail("edit_event_description")
+        self.event_edits.append((event_id, description))
+
+    async def move_channel(self, channel_id: int, category_id: int) -> None:
+        self._maybe_fail("move_channel")
+        self.moves.append((channel_id, category_id))
 
 
 @pytest.fixture
