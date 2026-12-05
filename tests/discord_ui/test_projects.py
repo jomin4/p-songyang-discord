@@ -190,8 +190,33 @@ async def test_refresh_board_resends_when_message_gone(fake_bot, repo):
     assert (SCHEDULE_CHANNEL_ID, mid) in fake_bot.pins
 
 
-# --- 실제 어댑터의 권한 변환(디스코드 호출은 가짜 길드) ---
-async def test_discord_adapter_overwrites(repo, settings, monkeypatch):
+async def test_confirm_reuses_marked_channel_without_row(fake_bot, repo, posted_id):
+    # 채널 생성 직후 프로세스가 죽어 DB 행이 없는 상황
+    fake_bot.channels.append({"id": 777, "name": "orphan", "plan": {},
+                              "topic": f"contest-radar:{posted_id}"})
+    ch = await confirm_project(fake_bot, posted_id, [1], EMPTY)
+    assert ch == 777 and fake_bot.created_channels == 1
+    assert repo.get_project(posted_id).channel_id == 777
+
+
+async def test_new_channel_gets_topic_marker(fake_bot, repo, posted_id):
+    await confirm_project(fake_bot, posted_id, [1], EMPTY)
+    assert fake_bot.channels[0]["topic"] == f"contest-radar:{posted_id}"
+
+
+async def test_thread_steps_use_fixed_keys(fake_bot, repo, posted_id, monkeypatch):
+    fake_bot.fail_once.add("create_event")
+    with pytest.raises(RuntimeError):
+        await confirm_project(fake_bot, posted_id, [1], DATES)
+    steps = repo.get_project(posted_id).dates["_steps"]
+    assert {"thread:0", "thread:1", "thread:2"} <= set(steps)
+    monkeypatch.setattr(projects, "PROJECT_THREADS", ["가", "나", "다"])  # 나중에 이름을 바꿔도
+    await confirm_project(fake_bot, posted_id, [1], DATES)
+    assert len(fake_bot.threads) == 3  # 스레드를 다시 만들지 않는다
+
+
+# --- 실제 어댑터(디스코드 호출은 가짜 길드) ---
+def _adapter(repo, settings, monkeypatch, *, roles=(9,), existing=()):
     from types import SimpleNamespace
 
     import discord
@@ -200,15 +225,23 @@ async def test_discord_adapter_overwrites(repo, settings, monkeypatch):
 
     bot = RadarBot(settings, repo, [], None)  # type: ignore[arg-type]
     repo.kv_set("cat:진행 중 프로젝트", "70")
-    everyone, operator = discord.Object(id=1), discord.Object(id=9, type=discord.Role)
-    category = discord.Object(id=70)
-    seen = {}
+    logs: list[str] = []
+
+    async def log(msg, **kw):
+        logs.append(msg)
+
+    everyone = discord.Object(id=1)
+    role_objs = {r: discord.Object(id=r, type=discord.Role) for r in roles}
+    category = SimpleNamespace(id=70, text_channels=[
+        SimpleNamespace(id=cid, topic=topic) for cid, topic in existing])
+    seen: dict = {}
 
     class Guild:
         default_role = everyone
+        text_channels = category.text_channels
 
         def get_role(self, rid):
-            return operator if rid == 9 else None
+            return role_objs.get(rid)
 
         def get_channel(self, cid):
             return category if cid == 70 else None
@@ -221,14 +254,39 @@ async def test_discord_adapter_overwrites(repo, settings, monkeypatch):
         return Guild()
 
     bot._guild = _guild  # type: ignore[method-assign]
+    bot.log = log  # type: ignore[method-assign]
     bot._connection.user = SimpleNamespace(id=4242)  # type: ignore[assignment]
-    monkeypatch.setattr(discord, "CategoryChannel", discord.Object)  # isinstance 통과용
-    cid = await bot.create_project_channel("26-보안-x", channel_overwrites_plan([7], 9))
+    monkeypatch.setattr(discord, "CategoryChannel", SimpleNamespace)  # isinstance 통과용
+    return bot, seen, logs, everyone, role_objs, category
+
+
+async def test_discord_adapter_overwrites(repo, settings, monkeypatch):
+    import discord
+
+    bot, seen, logs, everyone, roles, category = _adapter(repo, settings, monkeypatch)
+    cid = await bot.create_project_channel(3, "26-보안-x", channel_overwrites_plan([7], 9))
     assert cid == 555 and seen["name"] == "26-보안-x" and seen["category"] is category
+    assert seen["topic"] == "contest-radar:3"
     ow = seen["overwrites"]
+    operator = roles[9]
     assert ow[everyone].view_channel is False
     assert ow[operator].view_channel and ow[operator].send_messages
     targets = {t.id: t for t in ow if t.id not in (1, 9)}
     assert set(targets) == {7, 4242}
     assert all(t.type is discord.Member for t in targets.values())
     assert ow[targets[7]].view_channel and ow[targets[7]].send_messages
+    assert logs == []
+
+
+async def test_discord_adapter_reuses_marked_channel(repo, settings, monkeypatch):
+    bot, seen, *_ = _adapter(repo, settings, monkeypatch,
+                             existing=[(800, "other"), (801, "contest-radar:3")])
+    assert await bot.create_project_channel(3, "x", channel_overwrites_plan([7], 9)) == 801
+    assert seen == {}
+
+
+async def test_discord_adapter_logs_missing_operator_role(repo, settings, monkeypatch):
+    bot, seen, logs, *_ = _adapter(repo, settings, monkeypatch, roles=())
+    await bot.create_project_channel(3, "x", channel_overwrites_plan([7], 9))
+    assert seen["name"] == "x"
+    assert len(logs) == 1 and "9" in logs[0] and "운영자" in logs[0]

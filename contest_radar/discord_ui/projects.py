@@ -27,7 +27,7 @@ from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE
 from contest_radar.models import TAG_ROLE, Contest
 
 __all__ = ["PROJECT_THREADS", "ProjectDates", "ProjectHost", "DiscordProjectOps",
-           "channel_overwrites_plan", "confirm_project", "kickoff_message",
+           "channel_marker", "channel_overwrites_plan", "confirm_project", "kickoff_message",
            "project_channel_name", "refresh_schedule_board"]
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,8 @@ CHANNEL_NAME_LIMIT = 100
 _STEPS_KEY = "_steps"
 _KICKOFF_KEY = "_kickoff_msg"
 _EVENTS_KEY = "_events_done"
-_STEP_ORDER = ["kickoff", "pin", *(f"thread:{n}" for n in PROJECT_THREADS),
+# 스레드 단계는 이름이 아닌 고정 키(thread:0..)로 기록해, 이름을 바꿔도 다시 만들지 않는다.
+_STEP_ORDER = ["kickoff", "pin", *(f"thread:{i}" for i in range(len(PROJECT_THREADS))),
                "events", "card", "status", "board"]
 
 OverwritePlan = dict[str, Any]
@@ -57,6 +58,11 @@ def project_channel_name(c: Contest, today: date) -> str:
     role = TAG_ROLE[tags[0]] if tags else "프로젝트"
     short = slugify_short(c.title) or "프로젝트"
     return f"{today.year % 100:02d}-{role}-{short}".lower()[:CHANNEL_NAME_LIMIT]
+
+
+def channel_marker(contest_id: int) -> str:
+    """프로젝트 채널 토픽에 넣는 표식. 크래시 후 재시도 때 채널을 찾는 데 쓴다."""
+    return f"contest-radar:{contest_id}"
 
 
 def channel_overwrites_plan(member_ids: list[int], operator_role_id: int | None) -> OverwritePlan:
@@ -103,7 +109,9 @@ class ProjectHost(Protocol):
     repo: Repo
 
     async def log(self, msg: str) -> None: ...
-    async def create_project_channel(self, name: str, plan: OverwritePlan) -> int: ...
+    async def create_project_channel(self, contest_id: int, name: str,
+                                     plan: OverwritePlan) -> int:
+        """채널 토픽 `channel_marker(contest_id)`인 채널이 이미 있으면 그 ID를 돌려준다."""
     async def send_message(self, channel_id: int, content: str, *,
                            ping_users: bool = False) -> int: ...
     async def edit_message(self, channel_id: int, message_id: int, content: str) -> bool: ...
@@ -169,7 +177,7 @@ async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],
         role_id = repo.kv_get(f"role:{OPERATOR_ROLE}")
         plan = channel_overwrites_plan(member_ids, int(role_id) if role_id else None)
         channel_id = await bot.create_project_channel(
-            project_channel_name(c, _now().date()), plan)
+            contest_id, project_channel_name(c, _now().date()), plan)
         repo.create_project(contest_id, channel_id, list(member_ids),
                             {**dates.to_json(), _STEPS_KEY: ["channel"]})
         p = repo.get_project(contest_id)
@@ -186,10 +194,10 @@ async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],
     if "pin" not in _steps(p):
         await bot.pin_message(ch, int(p.dates[_KICKOFF_KEY]))
         p = _save(repo, contest_id, "pin")
-    for name in PROJECT_THREADS:
-        if f"thread:{name}" not in _steps(p):
+    for i, name in enumerate(PROJECT_THREADS):
+        if f"thread:{i}" not in _steps(p):
             await bot.create_thread(ch, name)
-            p = _save(repo, contest_id, f"thread:{name}")
+            p = _save(repo, contest_id, f"thread:{i}")
 
     if "events" not in _steps(p):
         mentions = " ".join(f"<@{m}>" for m in members)
@@ -266,17 +274,30 @@ class DiscordProjectOps:
         client: Any = self
         return client.get_channel(channel_id) or await client.fetch_channel(channel_id)
 
-    async def create_project_channel(self, name: str, plan: OverwritePlan) -> int:
+    async def create_project_channel(self, contest_id: int, name: str,
+                                     plan: OverwritePlan) -> int:
         guild = await self._guild()
         client: Any = self
+        raw_cat = self.repo.kv_get(f"cat:{CAT_ACTIVE}")
+        found = guild.get_channel(int(raw_cat)) if raw_cat else None
+        category = found if isinstance(found, discord.CategoryChannel) else None
+        marker = channel_marker(contest_id)
+        # 채널을 만든 뒤 DB 기록 전에 죽었으면, 표식이 있는 채널을 다시 쓴다.
+        for existing in (category.text_channels if category else guild.text_channels):
+            if existing.topic == marker:
+                return existing.id
         overwrites: dict[Any, discord.PermissionOverwrite] = {}
         if plan["deny_everyone"]:
             overwrites[guild.default_role] = discord.PermissionOverwrite(view_channel=False)
         for rid in plan["allow_roles"]:
             # create_text_channel은 discord.Object를 멤버로 취급하므로 실제 Role이 필요하다.
             role = guild.get_role(rid)
-            if role is not None:
-                overwrites[role] = _MEMBER_PERMS
+            if role is None:
+                await client.log(f"운영자 역할({rid})을 찾지 못해 프로젝트 채널 #{name}에 "
+                                 "권한을 주지 못했어요. 운영자는 이 채널을 볼 수 없어요. "
+                                 "/설치를 다시 실행해 주세요")
+                continue
+            overwrites[role] = _MEMBER_PERMS
         for uid in plan["allow_members"]:
             overwrites[discord.Object(id=uid, type=discord.Member)] = _MEMBER_PERMS
         # 봇 자신도 채널을 볼 수 있어야 킥오프·스레드를 만들 수 있다.
@@ -284,12 +305,8 @@ class DiscordProjectOps:
             discord.PermissionOverwrite(view_channel=True, send_messages=True,
                                         manage_messages=True, create_public_threads=True,
                                         send_messages_in_threads=True))
-        raw_cat = self.repo.kv_get(f"cat:{CAT_ACTIVE}")
-        category = guild.get_channel(int(raw_cat)) if raw_cat else None
         channel = await guild.create_text_channel(
-            name, overwrites=overwrites,
-            category=category if isinstance(category, discord.CategoryChannel) else None,
-            reason=_REASON)
+            name, overwrites=overwrites, category=category, topic=marker, reason=_REASON)
         return channel.id
 
     async def send_message(self, channel_id: int, content: str, *,

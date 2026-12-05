@@ -47,10 +47,15 @@ class FakeBot:
     async def log(self, msg: str, **kw: Any) -> None:
         self.logs.append(msg)
 
-    async def create_project_channel(self, name: str, plan: dict[str, Any]) -> int:
+    async def create_project_channel(self, contest_id: int, name: str,
+                                     plan: dict[str, Any]) -> int:
         self._maybe_fail("create_project_channel")
+        marker = f"contest-radar:{contest_id}"
+        for ch in self.channels:  # 실제 어댑터처럼 표식이 있는 채널은 재사용한다
+            if ch.get("topic") == marker:
+                return ch["id"]
         cid = self._id()
-        self.channels.append({"id": cid, "name": name, "plan": plan})
+        self.channels.append({"id": cid, "name": name, "plan": plan, "topic": marker})
         return cid
 
     async def send_message(self, channel_id: int, content: str, *,
