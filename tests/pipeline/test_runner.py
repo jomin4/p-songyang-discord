@@ -111,3 +111,52 @@ async def test_prefilter_and_non_it_excluded(repo, settings, raw):
     r = await run_collection(repo, [FakeCollector([raw])], FakeClassifier(is_it=False),
                              settings, TODAY)
     assert r.excluded == [2] and repo.get(2).status == "excluded"
+
+
+class EmptyErrorCollector:
+    name = "silent"
+
+    async def fetch(self, client, today):
+        raise RuntimeError()
+
+
+async def test_first_run_not_done_if_all_collectors_fail(repo, settings, raw):
+    r1 = await run_collection(repo, [BrokenCollector("wevity")], FakeClassifier(), settings, TODAY)
+    assert r1.first_run and repo.is_first_run()
+    r2 = await run_collection(repo, [FakeCollector([raw])], FakeClassifier(), settings, TODAY)
+    assert r2.first_run and r2.new_posts == [] and not repo.is_first_run()
+    assert repo.get(1).status == "stored"
+
+
+async def test_empty_exception_message_still_informative(repo, settings):
+    repo.kv_set("first_run_done", "1")
+    r = await run_collection(repo, [EmptyErrorCollector()], FakeClassifier(), settings, TODAY)
+    assert r.errors["silent"] != "" and "RuntimeError" in r.errors["silent"]
+
+
+async def test_duplicate_of_excluded_or_pending_not_reinserted(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    excluded_id = repo.insert_contest(raw, "k1")
+    repo.set_status(excluded_id, "excluded")
+    other = replace(raw, source_url="https://example.com/other", title="전혀 다른 보안 CTF 대회",
+                    organizer="다른주관")
+    pending_id = repo.insert_contest(other, "k2")
+    variants = [
+        raw,
+        replace(raw, source_url="https://example.com/mirror", title="2026 해커톤 대회"),
+        other,
+        replace(other, source_url="https://example.com/mirror2", title="전혀 다른 보안 CTF 대회 모집"),
+    ]
+    cls = FakeClassifier()
+    r = await run_collection(repo, [FakeCollector(variants)], cls, settings, TODAY)
+    assert len(repo.recent_contests(1)) == 2
+    assert r.new_posts == [pending_id]  # 기존 pending 공고만 분류될 뿐, 새로 들어간 것은 없다
+    assert repo.get(excluded_id).status == "excluded"
+
+
+async def test_prefilter_excluded_never_classified(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    bad = replace(raw, title="포스터 디자인 공모전", category_hint=None, description="포스터 제작")
+    cls = FakeClassifier()
+    await run_collection(repo, [FakeCollector([bad])], cls, settings, TODAY)
+    assert cls.calls == 0

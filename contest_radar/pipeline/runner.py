@@ -44,16 +44,18 @@ def _apply_update(repo: Repo, existing: Contest, raw: RawContest,
 async def run_collection(repo: Repo, collectors: list[Collector], classifier: Classifier,
                          s: Settings, today: date) -> RunResult:
     result = RunResult(first_run=repo.is_first_run())
-    new_ids: list[int] = []
+    any_succeeded = False
 
     async with make_client() as client:
         for collector in collectors:
             try:
                 items = await collector.fetch(client, today)
             except Exception as e:  # 수집처 하나의 실패가 다른 수집처를 막지 않는다
-                result.errors[collector.name] = str(e)
-                repo.log_fetch(collector.name, 0, 0, str(e))
+                msg = str(e) or repr(e)
+                result.errors[collector.name] = msg
+                repo.log_fetch(collector.name, 0, 0, msg)
                 continue
+            any_succeeded = True
             new_count = 0
             for raw in items:
                 dup = find_duplicate(repo, raw, s.dedupe_threshold)
@@ -61,7 +63,6 @@ async def run_collection(repo: Repo, collectors: list[Collector], classifier: Cl
                     _apply_update(repo, dup, raw, result)
                     continue
                 cid = repo.insert_contest(raw, dedupe_key(raw.title, raw.organizer))
-                new_ids.append(cid)
                 new_count += 1
                 if prefilter(raw, s) == "exclude":
                     repo.set_status(cid, "excluded")
@@ -82,7 +83,7 @@ async def run_collection(repo: Repo, collectors: list[Collector], classifier: Cl
             repo.set_status(contest.id, "excluded")
             result.excluded.append(contest.id)
 
-    if result.first_run:
+    if result.first_run and any_succeeded:
         repo.kv_set("first_run_done", "1")
 
     names = {c.name for c in collectors}
