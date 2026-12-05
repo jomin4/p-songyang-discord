@@ -83,11 +83,10 @@ async def test_callback_routes_to_module_handler(monkeypatch):
     assert calls == [8]
 
 
-async def test_default_handlers_reply_ephemeral():
-    for action in ("join", "decline", "confirm"):
-        it = _Interaction()
-        await ContestButton(1, action).callback(it)  # type: ignore[arg-type]
-        assert it.response.sent == [("준비 중이에요", True)]
+async def test_confirm_placeholder_replies_ephemeral():  # Task 12가 교체한다
+    it = _Interaction()
+    await ContestButton(1, "confirm").callback(it)  # type: ignore[arg-type]
+    assert it.response.sent == [("준비 중이에요", True)]
 
 
 def test_is_operator():
