@@ -31,9 +31,18 @@ def _first_date(text: str, today: date) -> tuple[date | None, bool]:
     try:
         if year_s:
             return date(int(year_s), int(mo), int(d)), True
-        cand = date(today.year, int(mo), int(d))
+        cands = []
+        for y in (today.year - 1, today.year, today.year + 1):
+            try:
+                cands.append(date(y, int(mo), int(d)))
+            except ValueError:  # 윤일 등
+                pass
+        if not cands:
+            return None, False
+        cand = min(cands, key=lambda c: abs((c - today).days))
         if cand < today - timedelta(days=_PAST_GRACE_DAYS):
-            cand = date(today.year + 1, int(mo), int(d))
+            cand = next(c for c in cands if c.year == cand.year + 1) if any(
+                c.year == cand.year + 1 for c in cands) else cand
         return cand, False
     except ValueError:
         return None, False
@@ -44,7 +53,7 @@ def parse_any_date(text: str, today: date) -> date | None:
 
 
 def parse_kr_range(text: str, today: date) -> tuple[date | None, date | None]:
-    parts = re.split(r"[~∼–—]", text, maxsplit=1)
+    parts = re.split(r"[~∼–—]|\s-\s", text, maxsplit=1)
     if len(parts) == 1:
         d = parse_any_date(text, today)
         return (d, d) if d else (None, None)

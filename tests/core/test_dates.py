@@ -39,3 +39,12 @@ def test_dday():
 
 def test_today_kst_is_date():
     assert isinstance(today_kst(), date)
+
+
+def test_year_inference_in_january():
+    assert parse_kr_range("12. 20 ~ 01. 15", date(2027, 1, 10)) == (
+        date(2026, 12, 20), date(2027, 1, 15))
+
+
+def test_spaced_hyphen_range():
+    assert parse_kr_range("12.01 - 12.15", T) == (date(2026, 12, 1), date(2026, 12, 15))

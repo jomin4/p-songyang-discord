@@ -1,6 +1,8 @@
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
+from contest_radar.core.dates import KST
+
 from contest_radar.models import Classification, Tag
 
 
@@ -91,8 +93,8 @@ def test_project_lifecycle(repo, raw):
 def test_llm_usage_since(repo):
     repo.add_llm_usage(10, 5)
     repo.add_llm_usage(1, 2)
-    assert repo.llm_usage_since(datetime.now() - timedelta(hours=1)) == (11, 7)
-    assert repo.llm_usage_since(datetime.now() + timedelta(hours=1)) == (0, 0)
+    assert repo.llm_usage_since(datetime.now(KST) - timedelta(hours=1)) == (11, 7)
+    assert repo.llm_usage_since(datetime.now(KST) + timedelta(hours=1)) == (0, 0)
 
 
 def test_fixtures_status(repo, posted_id, confirmed_id, contest_id, posted_id_deadline_in_7_days):
