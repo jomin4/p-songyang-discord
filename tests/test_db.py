@@ -1,0 +1,102 @@
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+
+from contest_radar.models import Classification, Tag
+
+
+def test_response_upsert_is_idempotent(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    repo.upsert_response(cid, 10, "join", "백엔드")
+    repo.upsert_response(cid, 10, "join", "백엔드")
+    repo.upsert_response(cid, 10, "decline", None)
+    assert [(r.user_id, r.choice) for r in repo.responses(cid)] == [(10, "decline")]
+
+
+def test_reminder_candidates(repo, raw):
+    cid = repo.insert_contest(replace(raw, deadline=date(2026, 12, 12)), "k")
+    repo.set_status(cid, "posted")
+    repo.upsert_response(cid, 1, "join", None)
+    assert [(c.id, d) for c, d in repo.reminder_candidates(date(2026, 12, 5))] == [(cid, 7)]
+    repo.mark_reminder(cid, "d7")
+    assert repo.reminder_candidates(date(2026, 12, 5)) == []
+
+
+def test_reminder_skips_confirmed_and_no_joiners(repo, raw):
+    a = repo.insert_contest(replace(raw, deadline=date(2026, 12, 8)), "a")
+    repo.set_status(a, "confirmed")
+    repo.upsert_response(a, 1, "join", None)
+    b = repo.insert_contest(replace(raw, deadline=date(2026, 12, 8)), "b")
+    repo.set_status(b, "posted")
+    repo.upsert_response(b, 1, "decline", None)
+    assert repo.reminder_candidates(date(2026, 12, 5)) == []
+
+
+def test_consecutive_failures(repo):
+    for e in ["x", None, "x", "x", "x"]:
+        repo.log_fetch("devpost", 0, 0, e)
+    assert repo.consecutive_failures("devpost") == 3
+
+
+def test_first_run_flag(repo):
+    assert repo.is_first_run()
+    repo.kv_set("first_run_done", "1")
+    assert not repo.is_first_run()
+
+
+def test_insert_get_roundtrip_and_find(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    c = repo.get(cid)
+    assert (c.title, c.deadline, c.status, c.classification) == (
+        raw.title, raw.deadline, "pending_classification", None)
+    assert repo.find_by_url(raw.source_url).id == cid
+    assert repo.find_by_url("https://nope") is None
+    assert [x.id for x in repo.candidates_by_organizer(raw.organizer)] == [cid]
+
+
+def test_classification_post_and_pending(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    assert [c.id for c in repo.pending_classification()] == [cid]
+    cls = Classification(is_it=True, tags=[Tag.AI], summary=["a"], fit_score=70, reason="r")
+    repo.set_classification(cid, cls)
+    repo.set_status(cid, "stored")
+    repo.set_post(cid, 11, 22)
+    c = repo.get(cid)
+    assert c.classification == cls
+    assert (c.forum_thread_id, c.card_message_id) == (11, 22)
+    assert repo.pending_classification() == []
+    repo.set_status(cid, "posted")
+    assert repo.posted_contest_ids() == [cid]
+
+
+def test_update_fields(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    repo.update_fields(cid, deadline=date(2027, 1, 1), prize_text=None)
+    c = repo.get(cid)
+    assert c.deadline == date(2027, 1, 1) and c.prize_text is None
+
+
+def test_project_lifecycle(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    assert repo.get_project(cid) is None
+    repo.create_project(cid, 99, [1, 2], {"deadline": "2026-12-17"})
+    p = repo.get_project(cid)
+    assert (p.channel_id, p.member_ids, p.event_ids, p.dates) == (
+        99, [1, 2], [], {"deadline": "2026-12-17"})
+    repo.update_project(cid, event_ids=[5], result="win")
+    assert repo.get_project_by_channel(99).event_ids == [5]
+    assert repo.get_project(cid).result == "win"
+    assert repo.get_project_by_channel(1) is None
+
+
+def test_llm_usage_since(repo):
+    repo.add_llm_usage(10, 5)
+    repo.add_llm_usage(1, 2)
+    assert repo.llm_usage_since(datetime.now() - timedelta(hours=1)) == (11, 7)
+    assert repo.llm_usage_since(datetime.now() + timedelta(hours=1)) == (0, 0)
+
+
+def test_fixtures_status(repo, posted_id, confirmed_id, contest_id, posted_id_deadline_in_7_days):
+    assert repo.get(posted_id).status == "posted"
+    assert repo.get(confirmed_id).status == "confirmed"
+    assert repo.get(contest_id).status == "stored"
+    assert repo.get(posted_id_deadline_in_7_days).deadline == date(2026, 12, 12)
