@@ -21,7 +21,7 @@ dependencies = [
 dev = ["pytest", "pytest-asyncio", "respx"]
 
 [tool.setuptools]
-packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "contest_radar.collectors"]
+packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "contest_radar.collectors", "contest_radar.discord_ui"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
