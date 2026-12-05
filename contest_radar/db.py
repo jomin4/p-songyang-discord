@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from contest_radar.core.dates import KST
 from contest_radar.models import Classification, Contest, ContestStatus, RawContest
 
 SCHEMA = """
@@ -96,7 +97,7 @@ class Project:
 
 
 def _now() -> str:
-    return datetime.now().isoformat(timespec="microseconds")
+    return datetime.now(KST).isoformat(timespec="microseconds")
 
 
 def _d(v: date | None) -> str | None:
@@ -164,6 +165,12 @@ class Repo:
         else:
             rows = self._conn.execute(
                 "SELECT * FROM contests WHERE organizer=? ORDER BY id", (organizer,)).fetchall()
+        return [self._contest(r) for r in rows]
+
+    def recent_contests(self, days: int) -> list[Contest]:
+        since = (datetime.now(KST) - timedelta(days=days)).isoformat(timespec="microseconds")
+        rows = self._conn.execute(
+            "SELECT * FROM contests WHERE created_at>=? ORDER BY id", (since,)).fetchall()
         return [self._contest(r) for r in rows]
 
     def update_fields(self, contest_id: int, **fields: Any) -> None:
@@ -323,6 +330,8 @@ class Repo:
                 (_now(), input_tokens, output_tokens))
 
     def llm_usage_since(self, dt: datetime) -> tuple[int, int]:
+        # naive는 KST로 간주, aware는 KST로 변환해 저장 형식과 맞춘다.
+        dt = dt.replace(tzinfo=KST) if dt.tzinfo is None else dt.astimezone(KST)
         row = self._conn.execute(
             "SELECT COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o"
             " FROM llm_usage WHERE ran_at>=?", (dt.isoformat(timespec="microseconds"),)

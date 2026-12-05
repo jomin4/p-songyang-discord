@@ -100,3 +100,27 @@ def test_fixtures_status(repo, posted_id, confirmed_id, contest_id, posted_id_de
     assert repo.get(confirmed_id).status == "confirmed"
     assert repo.get(contest_id).status == "stored"
     assert repo.get(posted_id_deadline_in_7_days).deadline == date(2026, 12, 12)
+
+
+def test_llm_usage_since_handles_naive_and_aware():
+    from datetime import datetime, timedelta, timezone
+
+    from contest_radar.core.dates import KST
+    from contest_radar.db import Repo
+
+    r = Repo(":memory:")
+    r.init_schema()
+    r.add_llm_usage(10, 5)
+    now_kst = datetime.now(KST)
+    past_utc = (now_kst - timedelta(hours=1)).astimezone(timezone.utc)
+    future_utc = (now_kst + timedelta(hours=1)).astimezone(timezone.utc)
+    assert r.llm_usage_since(past_utc) == (10, 5)
+    assert r.llm_usage_since(future_utc) == (0, 0)
+    assert r.llm_usage_since(now_kst.replace(tzinfo=None) - timedelta(hours=1)) == (10, 5)
+
+
+def test_recent_contests(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    assert [c.id for c in repo.recent_contests(90)] == [cid]
+    repo._conn.execute("UPDATE contests SET created_at='2020-01-01T00:00:00.000000+09:00'")
+    assert repo.recent_contests(90) == []
