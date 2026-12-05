@@ -25,3 +25,12 @@ def normalize_title(s: str) -> str:
 def dedupe_key(title: str, organizer: str | None) -> str:
     org = re.sub(r"\s+", " ", organizer.lower()).strip() if organizer else ""
     return f"{normalize_title(title)}|{org}"
+
+
+_NOT_SLUG = re.compile(r"[^0-9a-zA-Z가-힣\s]")
+
+
+def slugify_short(title: str, limit: int = 12) -> str:
+    """한글·영숫자만 남기고 공백은 `-`로, 소문자, 최대 `limit`자."""
+    words = _NOT_SLUG.sub("", title).lower().split()
+    return "-".join(words)[:limit].strip("-")

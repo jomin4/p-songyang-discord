@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date, datetime
+
+import pytest
+
+from contest_radar.core.dates import KST
+from contest_radar.core.text import slugify_short
+from contest_radar.discord_ui import projects
+from contest_radar.discord_ui.projects import (
+    PROJECT_THREADS,
+    channel_overwrites_plan,
+    confirm_project,
+    kickoff_message,
+    project_channel_name,
+    refresh_schedule_board,
+)
+from contest_radar.discord_ui.schedule import ProjectDates
+from contest_radar.models import Classification, Tag
+from tests.conftest import with_cls
+from tests.discord_ui.conftest import OPERATOR_ROLE_ID, SCHEDULE_CHANNEL_ID
+
+NOW = datetime(2026, 12, 5, 10, tzinfo=KST)
+DATES = ProjectDates(date(2026, 12, 17), date(2026, 12, 20), date(2026, 12, 21),
+                     date(2026, 12, 28), "온라인")
+EMPTY = ProjectDates(None, None, None, None, None)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_now(monkeypatch):
+    monkeypatch.setattr(projects, "_now", lambda: NOW)
+
+
+def _classify(repo, cid, tags=(Tag.SECURITY,)):
+    repo.set_classification(cid, Classification(
+        is_it=True, tags=list(tags), summary=["요약 한 줄"], fit_score=80, reason="적합"))
+
+
+# --- 순수 함수 ---
+def test_project_threads():
+    assert PROJECT_THREADS == ["아이디어", "기술 스택", "회의록"]
+
+
+def test_slugify_short():
+    assert slugify_short("2026 대학생 사이버보안 해킹방어대회 (예선)") == "2026-대학생-사이버"
+    assert slugify_short("AI Hack!! 2026") == "ai-hack-2026"
+    assert slugify_short("!!!") == ""
+
+
+def test_channel_name(contest):
+    c = with_cls(replace(contest, title="2026 대학생 사이버보안 해킹방어대회 (예선)"),
+                 tags=[Tag.SECURITY])
+    name = project_channel_name(c, date(2026, 12, 5))
+    assert name.startswith("26-보안-") and len(name) <= 100 and " " not in name
+
+
+def test_channel_name_lowercase_no_tags_and_empty_slug(contest):
+    c = with_cls(replace(contest, title="ABC Jam"), tags=[])
+    assert project_channel_name(c, date(2027, 1, 2)) == "27-프로젝트-abc-jam"
+    c2 = with_cls(replace(contest, title="★★★"), tags=[Tag.WEBAPP])
+    assert project_channel_name(c2, date(2026, 12, 5)) == "26-웹앱-프로젝트"
+
+
+def test_overwrites_plan():
+    plan = channel_overwrites_plan([1, 2], 9)
+    assert plan == {"deny_everyone": True, "allow_members": [1, 2], "allow_roles": [9]}
+    assert channel_overwrites_plan([1], None)["allow_roles"] == []
+
+
+def test_kickoff_message(contest):
+    c = with_cls(contest, summary=["보안 대회"], prize="300만원")
+    msg = kickoff_message(c, DATES, [1, 2], roles={1: "보안"})
+    assert c.title in msg and "보안 대회" in msg and "300만원" in msg
+    assert "<@1>: 보안" in msg and "<@2>: 미정" in msg
+    assert "12.17" in msg and "12.20 ~ 12.21" in msg and "12.28" in msg
+    for item in ("- [ ] 참가 신청", "- [ ] 팀 구성 확정", "- [ ] 최종 제출"):
+        assert item in msg
+    assert len(msg) <= 2000
+
+
+def test_kickoff_message_long_values_stay_under_limit(contest):
+    c = with_cls(replace(contest, title="가" * 500, organizer="나" * 500),
+                 summary=["다" * 900] * 3, prize="라" * 900)
+    msg = kickoff_message(c, replace(DATES, location="x" * 500), [1, 2, 3, 4])
+    assert len(msg) <= 2000 and "- [ ] 최종 제출" in msg
+
+
+# --- confirm_project ---
+async def test_confirm_project_idempotent(fake_bot, repo, posted_id):
+    a = await confirm_project(fake_bot, posted_id, [1, 2], ProjectDates(None, None, None, None, None))
+    b = await confirm_project(fake_bot, posted_id, [1, 2], ProjectDates(None, None, None, None, None))
+    assert a == b and fake_bot.created_channels == 1
+
+
+async def test_confirm_project_full_flow(fake_bot, repo, posted_id):
+    _classify(repo, posted_id)
+    repo.set_post(posted_id, 111, 222)
+    repo.upsert_response(posted_id, 1, "join", "보안")
+    ch = await confirm_project(fake_bot, posted_id, [1, 2], DATES)
+
+    (created,) = fake_bot.channels
+    assert created["id"] == ch and created["name"].startswith("26-보안-")
+    assert created["plan"] == {"deny_everyone": True, "allow_members": [1, 2],
+                               "allow_roles": [OPERATOR_ROLE_ID]}
+    (kick,) = fake_bot.sent_to(ch)
+    assert "<@1>: 보안" in kick["content"] and kick["ping_users"]
+    assert (ch, next(k for k, m in fake_bot.messages.items() if m is kick)) in fake_bot.pins
+    assert fake_bot.threads == [(ch, n) for n in PROJECT_THREADS]
+
+    names = [s.name for s, _ in fake_bot.events]
+    assert names == ["[접수 마감] 2026 해커톤", "[대회] 2026 해커톤", "[제출] 2026 해커톤"]
+    assert all("<@1> <@2>" in desc for _, desc in fake_bot.events)
+
+    (card,) = fake_bot.cards
+    assert (card["thread_id"], card["message_id"]) == (111, 222)
+    assert any(f.name == "확정" and f"<#{ch}>" in f.value for f in card["embed"].fields)
+    assert all(b.item.disabled for b in card["view"].children)
+
+    assert repo.get(posted_id).status == "confirmed"
+    p = repo.get_project(posted_id)
+    assert p.channel_id == ch and p.member_ids == [1, 2] and len(p.event_ids) == 3
+    assert ProjectDates.from_json(p.dates) == DATES
+
+    (board,) = fake_bot.sent_to(SCHEDULE_CHANNEL_ID)
+    assert "12.17 (목) [접수 마감] 2026 해커톤 — <@1> <@2>" in board["content"]
+    assert not board["ping_users"]
+    assert repo.kv_get("msg:schedule_board") is not None
+
+
+async def test_confirm_project_second_call_creates_nothing(fake_bot, repo, posted_id):
+    repo.set_post(posted_id, 111, 222)
+    await confirm_project(fake_bot, posted_id, [1, 2], DATES)
+    counts = (len(fake_bot.messages), len(fake_bot.threads), len(fake_bot.events),
+              len(fake_bot.cards), len(fake_bot.pins))
+    await confirm_project(fake_bot, posted_id, [3], EMPTY)
+    assert counts == (len(fake_bot.messages), len(fake_bot.threads), len(fake_bot.events),
+                      len(fake_bot.cards), len(fake_bot.pins))
+
+
+@pytest.mark.parametrize("op", ["send_message", "pin_message", "create_thread",
+                                "create_event", "edit_card"])
+async def test_confirm_project_resumes_after_failure(fake_bot, repo, posted_id, op):
+    repo.set_post(posted_id, 111, 222)
+    fake_bot.fail_once.add(op)
+    with pytest.raises(RuntimeError):
+        await confirm_project(fake_bot, posted_id, [1, 2], DATES)
+    assert any(f"#{posted_id}" in line and "확정" in line for line in fake_bot.logs)
+    assert repo.get(posted_id).status == "posted"
+
+    ch = await confirm_project(fake_bot, posted_id, [1, 2], DATES)
+    assert fake_bot.created_channels == 1 and ch == fake_bot.channels[0]["id"]
+    assert len(fake_bot.sent_to(ch)) == 1
+    assert len(fake_bot.pins) == 2  # 킥오프 + 보드
+    assert sorted(n for _, n in fake_bot.threads) == sorted(PROJECT_THREADS)
+    assert len(fake_bot.events) == 3 and len(repo.get_project(posted_id).event_ids) == 3
+    assert len(fake_bot.cards) == 1
+    assert repo.get(posted_id).status == "confirmed"
+
+
+async def test_confirm_project_channel_failure_creates_no_row(fake_bot, repo, posted_id):
+    fake_bot.fail_once.add("create_project_channel")
+    with pytest.raises(RuntimeError):
+        await confirm_project(fake_bot, posted_id, [1], EMPTY)
+    assert repo.get_project(posted_id) is None and fake_bot.logs
+
+
+async def test_confirm_without_card_ids_skips_card(fake_bot, repo, posted_id):
+    await confirm_project(fake_bot, posted_id, [1], EMPTY)
+    assert fake_bot.cards == [] and repo.get(posted_id).status == "confirmed"
+    assert fake_bot.events == []
+
+
+# --- 보드 ---
+async def test_refresh_board_edits_existing_message(fake_bot, repo, posted_id, confirmed_id):
+    await refresh_schedule_board(fake_bot)
+    (first,) = fake_bot.sent_to(SCHEDULE_CHANNEL_ID)
+    assert first["content"] == "예정된 일정이 없어요"
+    await confirm_project(fake_bot, posted_id, [5], DATES)
+    assert len(fake_bot.sent_to(SCHEDULE_CHANNEL_ID)) == 1
+    assert "<@5>" in fake_bot.edits[-1][2]
+
+
+async def test_refresh_board_resends_when_message_gone(fake_bot, repo):
+    repo.kv_set("msg:schedule_board", "424242")
+    await refresh_schedule_board(fake_bot)
+    (msg,) = fake_bot.sent_to(SCHEDULE_CHANNEL_ID)
+    mid = next(k for k, m in fake_bot.messages.items() if m is msg)
+    assert repo.kv_get("msg:schedule_board") == str(mid)
+    assert (SCHEDULE_CHANNEL_ID, mid) in fake_bot.pins
+
+
+# --- 실제 어댑터의 권한 변환(디스코드 호출은 가짜 길드) ---
+async def test_discord_adapter_overwrites(repo, settings, monkeypatch):
+    from types import SimpleNamespace
+
+    import discord
+
+    from contest_radar.discord_ui.bot import RadarBot
+
+    bot = RadarBot(settings, repo, [], None)  # type: ignore[arg-type]
+    repo.kv_set("cat:진행 중 프로젝트", "70")
+    everyone, operator = discord.Object(id=1), discord.Object(id=9, type=discord.Role)
+    category = discord.Object(id=70)
+    seen = {}
+
+    class Guild:
+        default_role = everyone
+
+        def get_role(self, rid):
+            return operator if rid == 9 else None
+
+        def get_channel(self, cid):
+            return category if cid == 70 else None
+
+        async def create_text_channel(self, name, **kw):
+            seen.update(kw, name=name)
+            return SimpleNamespace(id=555)
+
+    async def _guild():
+        return Guild()
+
+    bot._guild = _guild  # type: ignore[method-assign]
+    bot._connection.user = SimpleNamespace(id=4242)  # type: ignore[assignment]
+    monkeypatch.setattr(discord, "CategoryChannel", discord.Object)  # isinstance 통과용
+    cid = await bot.create_project_channel("26-보안-x", channel_overwrites_plan([7], 9))
+    assert cid == 555 and seen["name"] == "26-보안-x" and seen["category"] is category
+    ow = seen["overwrites"]
+    assert ow[everyone].view_channel is False
+    assert ow[operator].view_channel and ow[operator].send_messages
+    targets = {t.id: t for t in ow if t.id not in (1, 9)}
+    assert set(targets) == {7, 4242}
+    assert all(t.type is discord.Member for t in targets.values())
+    assert ow[targets[7]].view_channel and ow[targets[7]].send_messages

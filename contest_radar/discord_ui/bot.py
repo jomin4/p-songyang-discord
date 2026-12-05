@@ -28,6 +28,7 @@ from contest_radar.discord_ui.cards import (
     forum_tag_names,
     thread_title,
 )
+from contest_radar.discord_ui.projects import DiscordProjectOps
 from contest_radar.discord_ui.setup_cmd import FORUM_NAME, OPERATOR_ROLE, make_setup_command
 from contest_radar.discord_ui.views import ContestButton, contest_view, is_operator
 from contest_radar.models import TAG_ROLE, Contest, Tag
@@ -99,7 +100,9 @@ def register_jobs(scheduler: AsyncIOScheduler, collect: Callable[[], Awaitable[N
 
 
 # --- 봇 ---
-class RadarBot(commands.Bot):
+class RadarBot(DiscordProjectOps, commands.Bot):
+    """`DiscordProjectOps`로 확정 흐름(projects.confirm_project)의 디스코드 어댑터 역할도 한다."""
+
     def __init__(self, settings: Settings, repo: Repo, collectors: list[Collector],
                  classifier: Classifier) -> None:
         intents = discord.Intents.none()

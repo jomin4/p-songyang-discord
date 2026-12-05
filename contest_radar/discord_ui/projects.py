@@ -1,0 +1,337 @@
+"""확정된 공고의 프로젝트 채널·이벤트·일정 보드.
+
+`confirm_project`는 `ProjectHost`(작은 어댑터 인터페이스)로만 디스코드와 이야기한다.
+실제 구현은 `DiscordProjectOps`(RadarBot이 상속), 테스트는 가짜 객체를 쓴다.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date, datetime
+from typing import Any, Protocol
+
+import discord
+
+from contest_radar.core.dates import KST
+from contest_radar.core.text import slugify_short, truncate
+from contest_radar.db import Project, Repo
+from contest_radar.discord_ui.cards import FORMAT_LABELS, MSG_LIMIT, build_contest_embed
+from contest_radar.discord_ui.schedule import (
+    EventSpec,
+    ProjectDates,
+    board_items,
+    build_event_specs,
+    render_schedule_board,
+)
+from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE
+from contest_radar.models import TAG_ROLE, Contest
+
+__all__ = ["PROJECT_THREADS", "ProjectDates", "ProjectHost", "DiscordProjectOps",
+           "channel_overwrites_plan", "confirm_project", "kickoff_message",
+           "project_channel_name", "refresh_schedule_board"]
+
+logger = logging.getLogger(__name__)
+
+PROJECT_THREADS = ["아이디어", "기술 스택", "회의록"]
+CH_SCHEDULE = "일정"
+CAT_ACTIVE = "진행 중 프로젝트"
+KV_BOARD = "msg:schedule_board"
+CHANNEL_NAME_LIMIT = 100
+_STEPS_KEY = "_steps"
+_KICKOFF_KEY = "_kickoff_msg"
+_EVENTS_KEY = "_events_done"
+_STEP_ORDER = ["kickoff", "pin", *(f"thread:{n}" for n in PROJECT_THREADS),
+               "events", "card", "status", "board"]
+
+OverwritePlan = dict[str, Any]
+
+
+def _now() -> datetime:
+    return datetime.now(KST)
+
+
+# --- 순수 함수 ---
+def project_channel_name(c: Contest, today: date) -> str:
+    """`{yy}-{태그역할명}-{짧은이름}`, 소문자, 100자 이하."""
+    tags = c.classification.tags if c.classification else []
+    role = TAG_ROLE[tags[0]] if tags else "프로젝트"
+    short = slugify_short(c.title) or "프로젝트"
+    return f"{today.year % 100:02d}-{role}-{short}".lower()[:CHANNEL_NAME_LIMIT]
+
+
+def channel_overwrites_plan(member_ids: list[int], operator_role_id: int | None) -> OverwritePlan:
+    """@everyone은 보기 거부, 멤버와 운영자 역할은 보기·쓰기 허용."""
+    return {"deny_everyone": True, "allow_members": list(member_ids),
+            "allow_roles": [int(operator_role_id)] if operator_role_id is not None else []}
+
+
+def _fmt(d: date | None) -> str:
+    return d.strftime("%m.%d") if d else "미정"
+
+
+def kickoff_message(c: Contest, d: ProjectDates, member_ids: list[int],
+                    roles: dict[int, str | None] | None = None) -> str:
+    """공고 요약, 일정, 역할 분담표, 제출물 체크리스트. 값마다 길이를 잘라 2000자 안에 든다."""
+    cl = c.classification
+    roles = roles or {}
+    lines = [f"**{truncate(c.title, 150)}** 프로젝트를 시작해요!", truncate(c.source_url, 300)]
+    meta = [f"주최 {truncate(c.organizer, 80)}" if c.organizer else "",
+            f"상금 {truncate((cl.prize if cl else None) or c.prize_text, 80)}"
+            if (cl and cl.prize) or c.prize_text else "",
+            FORMAT_LABELS.get(cl.format, "") if cl and cl.format else ""]
+    if any(meta):
+        lines.append(" · ".join(m for m in meta if m))
+    lines += [f"• {truncate(s, 150)}" for s in (cl.summary if cl else [])]
+
+    event = _fmt(d.event_start)
+    if d.event_start and d.event_end and d.event_end != d.event_start:
+        event = f"{event} ~ {_fmt(d.event_end)}"
+    lines += ["", "**일정**", f"- 접수 마감: {_fmt(d.deadline)}", f"- 대회: {event}",
+              f"- 제출일: {_fmt(d.submission)}",
+              f"- 장소/URL: {truncate(d.location, 200) or '온라인'}"]
+
+    lines += ["", "**역할 분담**"]
+    lines += [f"- <@{m}>: {truncate(roles.get(m), 30) or '미정'}" for m in member_ids]
+
+    lines += ["", "**제출물 체크리스트**", "- [ ] 참가 신청", "- [ ] 팀 구성 확정",
+              "- [ ] 최종 제출"]
+    return "\n".join(lines)
+
+
+# --- 어댑터 인터페이스 ---
+class ProjectHost(Protocol):
+    repo: Repo
+
+    async def log(self, msg: str) -> None: ...
+    async def create_project_channel(self, name: str, plan: OverwritePlan) -> int: ...
+    async def send_message(self, channel_id: int, content: str, *,
+                           ping_users: bool = False) -> int: ...
+    async def edit_message(self, channel_id: int, message_id: int, content: str) -> bool: ...
+    async def pin_message(self, channel_id: int, message_id: int) -> None: ...
+    async def create_thread(self, channel_id: int, name: str) -> int: ...
+    async def create_event(self, spec: EventSpec, description: str) -> int: ...
+    async def edit_card(self, thread_id: int, message_id: int, *, embed: discord.Embed,
+                        view: discord.ui.View) -> None: ...
+
+
+# --- 확정 ---
+_locks: dict[int, asyncio.Lock] = {}
+
+
+def _steps(p: Project) -> list[str]:
+    return list(p.dates.get(_STEPS_KEY, []))
+
+
+def _done(p: Project) -> bool:
+    return all(s in _steps(p) for s in _STEP_ORDER)
+
+
+def is_complete(repo: Repo, contest_id: int) -> bool:
+    p = repo.get_project(contest_id)
+    return p is not None and _done(p)
+
+
+def _save(repo: Repo, contest_id: int, step: str | None = None, **extra: Any) -> Project:
+    """`projects.dates`에 값과 완료 단계를 기록하고 최신 행을 돌려준다."""
+    p = repo.get_project(contest_id)
+    assert p is not None
+    steps = [*_steps(p), step] if step else _steps(p)
+    repo.update_project(contest_id, dates={**p.dates, **extra, _STEPS_KEY: steps})
+    p = repo.get_project(contest_id)
+    assert p is not None
+    return p
+
+
+async def confirm_project(bot: ProjectHost, contest_id: int, member_ids: list[int],
+                          dates: ProjectDates) -> int:
+    """프로젝트 채널을 만들고 확정 처리한다. 멱등이며, 중간 실패 후 다시 부르면 남은 단계만 한다.
+    이미 프로젝트가 있으면 저장된 멤버·날짜를 쓰고 인자는 무시한다."""
+    async with _locks.setdefault(contest_id, asyncio.Lock()):
+        step = "channel"
+        try:
+            return await _confirm(bot, contest_id, member_ids, dates)
+        except Exception as e:
+            p = bot.repo.get_project(contest_id)
+            if p is not None:
+                step = next((s for s in _STEP_ORDER if s not in _steps(p)), "?")
+            logger.exception("확정 실패: %s", contest_id)
+            await bot.log(f"공고 #{contest_id} 확정 중 실패({step}): {e!r}. "
+                          "다시 확정을 누르면 이어서 진행해요.")
+            raise
+
+
+async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],
+                   dates: ProjectDates) -> int:
+    repo = bot.repo
+    c = repo.get(contest_id)
+    p = repo.get_project(contest_id)
+    if p is None:
+        role_id = repo.kv_get(f"role:{OPERATOR_ROLE}")
+        plan = channel_overwrites_plan(member_ids, int(role_id) if role_id else None)
+        channel_id = await bot.create_project_channel(
+            project_channel_name(c, _now().date()), plan)
+        repo.create_project(contest_id, channel_id, list(member_ids),
+                            {**dates.to_json(), _STEPS_KEY: ["channel"]})
+        p = repo.get_project(contest_id)
+        assert p is not None
+    if _done(p):
+        return p.channel_id
+
+    ch, members, d = p.channel_id, p.member_ids, ProjectDates.from_json(p.dates)
+
+    if "kickoff" not in _steps(p):
+        roles = {r.user_id: r.role for r in repo.responses(contest_id) if r.choice == "join"}
+        mid = await bot.send_message(ch, kickoff_message(c, d, members, roles), ping_users=True)
+        p = _save(repo, contest_id, "kickoff", **{_KICKOFF_KEY: mid})
+    if "pin" not in _steps(p):
+        await bot.pin_message(ch, int(p.dates[_KICKOFF_KEY]))
+        p = _save(repo, contest_id, "pin")
+    for name in PROJECT_THREADS:
+        if f"thread:{name}" not in _steps(p):
+            await bot.create_thread(ch, name)
+            p = _save(repo, contest_id, f"thread:{name}")
+
+    if "events" not in _steps(p):
+        mentions = " ".join(f"<@{m}>" for m in members)
+        desc = truncate(f"팀원: {mentions}\n프로젝트 채널: <#{ch}>\n{c.source_url}", 1000)
+        for spec in build_event_specs(c.title, d, _now()):
+            made = list(p.dates.get(_EVENTS_KEY, []))
+            if spec.name in made:
+                continue
+            eid = await bot.create_event(spec, desc)
+            repo.update_project(contest_id, event_ids=[*p.event_ids, eid])
+            p = _save(repo, contest_id, **{_EVENTS_KEY: [*made, spec.name]})
+        p = _save(repo, contest_id, "events")
+
+    if "card" not in _steps(p):
+        if c.forum_thread_id and c.card_message_id:
+            from contest_radar.discord_ui.views import contest_view  # views가 이 모듈을 쓴다
+            embed = build_contest_embed(c, repo.responses(contest_id), _now().date(),
+                                        project_channel_id=ch)
+            await bot.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
+                                view=contest_view(contest_id, locked=True))
+        p = _save(repo, contest_id, "card")
+    if "status" not in _steps(p):
+        repo.set_status(contest_id, "confirmed")
+        p = _save(repo, contest_id, "status")
+    if "board" not in _steps(p):
+        await refresh_schedule_board(bot)
+        _save(repo, contest_id, "board")
+    return ch
+
+
+async def refresh_schedule_board(bot: ProjectHost) -> None:
+    """확정된 프로젝트들로 `#일정` 보드를 다시 그린다. 보드 메시지가 없으면 새로 보내고 고정한다."""
+    repo = bot.repo
+    items: list[tuple[date, str, list[int]]] = []
+    for c in repo.contests_with_status("confirmed"):
+        p = repo.get_project(c.id)
+        if p is not None:
+            items += board_items(truncate(c.title, 80), ProjectDates.from_json(p.dates),
+                                 p.member_ids)
+    content = truncate(render_schedule_board(items, _now().date()), MSG_LIMIT)
+    raw_ch = repo.kv_get(f"ch:{CH_SCHEDULE}")
+    if raw_ch is None:
+        raise RuntimeError(f"#{CH_SCHEDULE} 채널 ID가 없어요. /설치를 먼저 실행해 주세요")
+    ch = int(raw_ch)
+    raw_msg = repo.kv_get(KV_BOARD)
+    if raw_msg and await bot.edit_message(ch, int(raw_msg), content):
+        return
+    mid = await bot.send_message(ch, content)
+    repo.kv_set(KV_BOARD, str(mid))
+    await bot.pin_message(ch, mid)
+
+
+# --- 실제 디스코드 어댑터 (수동 확인 대상) ---
+_REASON = "contest-radar 확정"
+_NO_MENTIONS = discord.AllowedMentions.none()
+_USER_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+_MEMBER_PERMS = discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                            read_message_history=True,
+                                            send_messages_in_threads=True)
+
+
+class DiscordProjectOps:
+    """`ProjectHost`의 디스코드 구현. `RadarBot`이 상속한다(self는 commands.Bot)."""
+
+    repo: Repo
+    settings: Any
+
+    async def _guild(self) -> discord.Guild:
+        client: Any = self
+        gid = self.settings.guild_id
+        return client.get_guild(gid) or await client.fetch_guild(gid)
+
+    async def _messageable(self, channel_id: int) -> Any:
+        client: Any = self
+        return client.get_channel(channel_id) or await client.fetch_channel(channel_id)
+
+    async def create_project_channel(self, name: str, plan: OverwritePlan) -> int:
+        guild = await self._guild()
+        client: Any = self
+        overwrites: dict[Any, discord.PermissionOverwrite] = {}
+        if plan["deny_everyone"]:
+            overwrites[guild.default_role] = discord.PermissionOverwrite(view_channel=False)
+        for rid in plan["allow_roles"]:
+            # create_text_channel은 discord.Object를 멤버로 취급하므로 실제 Role이 필요하다.
+            role = guild.get_role(rid)
+            if role is not None:
+                overwrites[role] = _MEMBER_PERMS
+        for uid in plan["allow_members"]:
+            overwrites[discord.Object(id=uid, type=discord.Member)] = _MEMBER_PERMS
+        # 봇 자신도 채널을 볼 수 있어야 킥오프·스레드를 만들 수 있다.
+        overwrites[discord.Object(id=client.user.id, type=discord.Member)] = (
+            discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                        manage_messages=True, create_public_threads=True,
+                                        send_messages_in_threads=True))
+        raw_cat = self.repo.kv_get(f"cat:{CAT_ACTIVE}")
+        category = guild.get_channel(int(raw_cat)) if raw_cat else None
+        channel = await guild.create_text_channel(
+            name, overwrites=overwrites,
+            category=category if isinstance(category, discord.CategoryChannel) else None,
+            reason=_REASON)
+        return channel.id
+
+    async def send_message(self, channel_id: int, content: str, *,
+                           ping_users: bool = False) -> int:
+        ch = await self._messageable(channel_id)
+        msg = await ch.send(content, allowed_mentions=_USER_MENTIONS if ping_users
+                            else _NO_MENTIONS)
+        return msg.id
+
+    async def edit_message(self, channel_id: int, message_id: int, content: str) -> bool:
+        ch = await self._messageable(channel_id)
+        try:
+            await ch.get_partial_message(message_id).edit(content=content,
+                                                          allowed_mentions=_NO_MENTIONS)
+        except discord.NotFound:
+            return False
+        return True
+
+    async def pin_message(self, channel_id: int, message_id: int) -> None:
+        ch = await self._messageable(channel_id)
+        await ch.get_partial_message(message_id).pin(reason=_REASON)
+
+    async def create_thread(self, channel_id: int, name: str) -> int:
+        ch = await self._messageable(channel_id)
+        thread = await ch.create_thread(name=name, type=discord.ChannelType.public_thread,
+                                        reason=_REASON)
+        return thread.id
+
+    async def create_event(self, spec: EventSpec, description: str) -> int:
+        guild = await self._guild()
+        event = await guild.create_scheduled_event(
+            name=spec.name, start_time=spec.start, end_time=spec.end,
+            entity_type=discord.EntityType.external,
+            privacy_level=discord.PrivacyLevel.guild_only,
+            location=spec.location, description=description, reason=_REASON)
+        return event.id
+
+    async def edit_card(self, thread_id: int, message_id: int, *, embed: discord.Embed,
+                        view: discord.ui.View) -> None:
+        thread = await self._messageable(thread_id)
+        try:
+            await thread.get_partial_message(message_id).edit(embed=embed, view=view,
+                                                              allowed_mentions=_NO_MENTIONS)
+        except discord.NotFound:  # 카드가 지워졌으면 확정을 막지 않고 기록만 한다
+            logger.warning("카드 메시지 없음: thread=%s message=%s", thread_id, message_id)
