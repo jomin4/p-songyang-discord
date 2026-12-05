@@ -1,0 +1,162 @@
+[
+ {
+  "organizers": [
+   {
+    "id": 62713,
+    "name": "Cryptonite"
+   }
+  ],
+  "ctftime_url": "https://ctftime.org/event/3367/",
+  "ctf_id": 663,
+  "weight": 59.0,
+  "duration": {
+   "hours": 0,
+   "days": 2
+  },
+  "live_feed": "",
+  "logo": "https://ctftime.org//media/events/nitectf_logo.png",
+  "id": 3367,
+  "title": "niteCTF 2026",
+  "start": "2026-12-11T12:00:00+00:00",
+  "participants": 177,
+  "location": "",
+  "finish": "2026-12-13T12:00:00+00:00",
+  "description": "niteCTF, hosted by Cryptonite, is designed to help students explore new & diverse areas of cybersecurity while providing a platform for experienced players to sharpen their skills. The CTF features a wide range of challenges spanning multiple domains including Hardware Security, Cryptography, Web Ex",
+  "format": "Jeopardy",
+  "is_votable_now": false,
+  "prizes": "TBA",
+  "format_id": 1,
+  "onsite": false,
+  "restrictions": "Open",
+  "url": "https://nitectf.cryptonitemit.in/",
+  "public_votable": true
+ },
+ {
+  "organizers": [
+   {
+    "id": 393723,
+    "name": "sarrus"
+   }
+  ],
+  "ctftime_url": "https://ctftime.org/event/3475/",
+  "ctf_id": 527,
+  "weight": 22.9,
+  "duration": {
+   "hours": 12,
+   "days": 1
+  },
+  "live_feed": "",
+  "logo": "https://ctftime.org//media/events/image_1.jpg",
+  "id": 3475,
+  "title": "BSides Algiers 2026",
+  "start": "2026-12-17T19:00:00+00:00",
+  "participants": 43,
+  "location": "",
+  "finish": "2026-12-19T07:00:00+00:00",
+  "description": "BSides Algiers 2026 CTF, a jeopardy-style CTF featuring intermediate to extreme challenges on reverse-engineering, binary exploitation, cryptography, web security and more.\r\n\r\nOrganized by Shellmates Club.\r\n\r\nInfra sponsored by https://goo.gle/ctfsponsorship\r\n\r\nNote: The CTF will be both onsite and ",
+  "format": "Jeopardy",
+  "is_votable_now": false,
+  "prizes": "Prizes will be announced soon.",
+  "format_id": 1,
+  "onsite": false,
+  "restrictions": "Open",
+  "url": "https://shellmates.club/",
+  "public_votable": true
+ },
+ {
+  "organizers": [
+   {
+    "id": 16691,
+    "name": "InfoSecIITR"
+   }
+  ],
+  "ctftime_url": "https://ctftime.org/event/3472/",
+  "ctf_id": 49,
+  "weight": 77.38,
+  "duration": {
+   "hours": 0,
+   "days": 1
+  },
+  "live_feed": "",
+  "logo": "https://ctftime.org//media/events/0b4a317ba84bb2bd6e871c5eec6fdb00_1_1.png",
+  "id": 3472,
+  "title": "BackdoorCTF 2026",
+  "start": "2026-12-19T12:00:00+00:00",
+  "participants": 79,
+  "location": "",
+  "finish": "2026-12-20T12:00:00+00:00",
+  "description": "BackdoorCTF is the flagship event of InfoSecIITR.\r\n\r\nCategories will include Pwn, Rev, Web, Crypto, Forensics, Misc\r\n\r\nDiscord invite for the competition is https://discord.gg/chHtsSTQ2\r\n\r\nSupported by our Sponsors:\r\n\r\nInfra sponsored by <a href=\"https://goo.gle/ctfsponsorship\">goo.gle/ctfsponsorshi",
+  "format": "Jeopardy",
+  "is_votable_now": false,
+  "prizes": "The prize pool for BackdoorCTF 2026 will be announced soon.\r\n\r\nStay tuned for the complete prize details and special awards!",
+  "format_id": 1,
+  "onsite": false,
+  "restrictions": "Open",
+  "url": "https://backdoor.infoseciitr.in/",
+  "public_votable": true
+ },
+ {
+  "organizers": [
+   {
+    "id": 190074,
+    "name": "OteriHack"
+   }
+  ],
+  "ctftime_url": "https://ctftime.org/event/3505/",
+  "ctf_id": 1740,
+  "weight": 0,
+  "duration": {
+   "hours": 8,
+   "days": 0
+  },
+  "live_feed": "",
+  "logo": "",
+  "id": 3505,
+  "title": "OTERIA Cyber Cup #4",
+  "start": "2026-12-12T09:00:00+00:00",
+  "participants": 8,
+  "location": "France, Gennevilliers",
+  "finish": "2026-12-12T17:00:00+00:00",
+  "description": "# OTERIA Cyber ​​Cup #4\r\n\r\nRejoignez-nous le 12 décembre 2026 pour la quatrième édition de l'OTERIA Cyber ​​Cup, une compétition de type « Capture The Flag » (CTF) destinée aux étudiants, organisée par l'OTERIA Cyber ​​School à Gennevilliers, en France.\r\n\r\nDétails de l'événement\r\n- Date : 12 décembr",
+  "format": "Jeopardy",
+  "is_votable_now": false,
+  "prizes": "1st place: 500€ + goodies\r\n\r\n2nd place: 300€ + goodies\r\n\r\n3rd place: 150€ + goodies\r\n\r\nTop 10 teams: Direct admission interview eligibility at OTERIA, without a technical test.",
+  "format_id": 1,
+  "onsite": true,
+  "restrictions": "Academic",
+  "url": "https://www.oteria-cyber-cup.fr/",
+  "public_votable": false
+ },
+ {
+  "organizers": [
+   {
+    "id": 454278,
+    "name": "Little Hot Peppers"
+   }
+  ],
+  "ctftime_url": "https://ctftime.org/event/3519/",
+  "ctf_id": 1773,
+  "weight": 0.0,
+  "duration": {
+   "hours": 12,
+   "days": 1
+  },
+  "live_feed": "",
+  "logo": "",
+  "id": 3519,
+  "title": "Human vs Machine 01",
+  "start": "2026-12-05T18:00:00+00:00",
+  "participants": 25,
+  "location": "",
+  "finish": "2026-12-07T06:00:00+00:00",
+  "description": "OpenPandora Arena's first public event. Story-driven jeopardy challenges built from real CTF war stories — crypto, forensics, reversing, web, pwn and misc. Teams of up to 6. New players welcome. Teams play at three levels — pure human, human-led with AI help, and fully AI-run — each level with its o",
+  "format": "Jeopardy",
+  "is_votable_now": false,
+  "prizes": "",
+  "format_id": 1,
+  "onsite": false,
+  "restrictions": "Open",
+  "url": "https://ctf.openpandora.tech/",
+  "public_votable": true
+ }
+]
