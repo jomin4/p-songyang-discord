@@ -14,9 +14,11 @@ class FakeThread:
     def __init__(self, tid: int) -> None:
         self.id = tid
         self.sent: list[str] = []
+        self.posts: list[dict] = []
 
-    async def send(self, content, **kw):
+    async def send(self, content=None, **kw):
         self.sent.append(content)
+        self.posts.append({"content": content, **kw})
 
 
 class FakeForum:
@@ -86,7 +88,8 @@ async def test_first_run_posts_backlog_thread_only(repo, settings, raw):
     forum = ch["신규-공모전"]
     assert len(forum.threads) == 1
     t = forum.threads[0]
-    assert t["name"].startswith("첫 수집 공고 목록 (") and "2026 해커톤" in t["content"]
+    assert t["name"].startswith("첫 수집 공고 목록 (") and "/공모전 게시" in t["content"]
+    assert [e.title for e in t["embeds"]] == [raw.title]
     assert ch["새-공고-알림"].sent == []
     assert repo.get(1).status == "stored"
     assert "첫 수집" in ch["봇-로그"].sent[-1][0]
@@ -224,3 +227,16 @@ async def test_publish_manually_concurrent_posts_once(repo, settings, raw):
     assert sorted(results) == [False, True]
     assert len(forum.threads) == 1 and len(ch["새-공고-알림"].sent) == 1
     assert repo.get(cid).status == "posted"
+
+
+async def test_post_backlog_sends_embeds_without_mentions(repo, settings, raw):
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    items = [replace(raw, source_url=f"u{i}", title=f"공고 {i}") for i in range(12)]
+    bot, ch = await make_bot(repo, settings, items)
+    await bot.run_and_publish()
+    t = ch["신규-공모전"].threads[0]
+    assert len(t["embeds"]) == 10 and t["allowed_mentions"].everyone is False
+    assert t["allowed_mentions"].users is False and t["allowed_mentions"].roles is False
+    more = t["thread"].posts
+    assert len(more) == 1 and len(more[0]["embeds"]) == 2
+    assert more[0]["allowed_mentions"].roles is False

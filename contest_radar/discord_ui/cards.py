@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import NamedTuple
 
 import discord
 
@@ -70,6 +71,12 @@ def _build(c: Contest, responses: list[Response], today: date, channel_id: int |
     ]
     for name, value in fields:
         embed.add_field(name=name, value=value, inline=True)
+    if c.popularity:
+        embed.add_field(name="인기", value=val(c.popularity), inline=True)
+    if c.location:
+        embed.add_field(name="장소", value=val(c.location), inline=True)
+    if c.image_url:
+        embed.set_thumbnail(url=c.image_url)
 
     joined = [r for r in responses if r.choice == "join"]
     lines = [f"<@{r.user_id}> ({r.role})" if r.role else f"<@{r.user_id}>" for r in joined]
@@ -128,19 +135,68 @@ def chunk_text(lines: list[str], header: str = "") -> list[str]:
     return out
 
 
-def build_backlog_message(contests: list[Contest], today: date, min_days: int) -> list[str]:
+class BacklogPost(NamedTuple):
+    content: str | None
+    embeds: list[discord.Embed]
+
+
+CARDS_PER_POST = 10
+CARD_LIMIT = 20
+BACKLOG_HEADER = "관심 있는 공고는 `/공모전 게시 <id>`로 카드를 올릴 수 있어요."
+
+
+def build_poster_card(c: Contest, today: date) -> discord.Embed:
+    cl = c.classification
+    tags = cl.tags if cl else []
+    color = TAG_COLOR[tags[0]] if tags else discord.Color.default().value
+    parts = [f"마감 {dday(effective_deadline(c), today)}"]
+    prize = (cl.prize if cl else None) or c.prize_text
+    if prize:
+        parts.append(f"상금 {truncate(prize, 100)}")
+    if c.popularity:
+        parts.append(truncate(c.popularity, 60))
+    if c.location:
+        parts.append(truncate(c.location, 60))
+    embed = discord.Embed(
+        title=truncate(c.title, 256), url=c.source_url,
+        description=" · ".join(parts), color=color,
+    )
+    source = SOURCE_NAMES.get(c.source, c.source)
+    embed.set_author(name=truncate(f"{TAG_LABELS[tags[0]]} · {source}" if tags else source, 256))
+    if c.image_url:
+        embed.set_thumbnail(url=c.image_url)
+    embed.set_footer(text=f"적합도 {_fit(c)} · #{c.id} · /공모전 게시 {c.id}")
+    return embed
+
+
+def _list_line(c: Contest, today: date) -> str:
+    tags = c.classification.tags if c.classification else []
+    tag = TAG_LABELS[tags[0]] if tags else "-"
+    return (f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · "
+            f"마감 {dday(effective_deadline(c), today)} · 적합도 {_fit(c)}")
+
+
+def build_backlog_posts(contests: list[Contest], today: date, min_days: int) -> list[BacklogPost]:
     keep = [c for c in contests
             if (d := effective_deadline(c)) is not None and (d - today).days >= min_days]
     keep.sort(key=_fit, reverse=True)
-    lines = []
-    for c in keep:
-        tags = c.classification.tags if c.classification else []
-        tag = TAG_LABELS[tags[0]] if tags else "-"
-        lines.append(
-            f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · 마감 {dday(effective_deadline(c), today)} · 적합도 {_fit(c)}"
-        )
-    header = "관심 있는 공고는 `/공모전 게시 <id>`로 카드를 올릴 수 있어요."
-    return chunk_text(lines, header) if lines else [header]
+    if not keep:
+        return [BacklogPost(BACKLOG_HEADER, [])]
+    groups: list[list[discord.Embed]] = []
+    cur: list[discord.Embed] = []
+    total = 0
+    for c in keep[:CARD_LIMIT]:
+        card = build_poster_card(c, today)
+        if cur and (len(cur) >= CARDS_PER_POST or total + len(card) > EMBED_TOTAL):
+            groups.append(cur)
+            cur, total = [], 0
+        cur.append(card)
+        total += len(card)
+    groups.append(cur)
+    posts = [BacklogPost(BACKLOG_HEADER if i == 0 else None, g) for i, g in enumerate(groups)]
+    rest = [_list_line(c, today) for c in keep[CARD_LIMIT:]]
+    posts += [BacklogPost(text, []) for text in chunk_text(rest)]
+    return posts
 
 
 def build_mention_batches(contests: list[Contest], role_ids: dict[Tag, int], min_fit: int) -> list[str]:

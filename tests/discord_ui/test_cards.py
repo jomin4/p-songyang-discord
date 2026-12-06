@@ -3,14 +3,15 @@ from datetime import date
 
 from contest_radar.db import Response
 from contest_radar.discord_ui.cards import (
-    build_backlog_message,
+    build_backlog_posts,
     build_change_note,
     build_contest_embed,
     build_mention_batches,
+    build_poster_card,
     forum_tag_names,
     thread_title,
 )
-from contest_radar.models import Tag
+from contest_radar.models import TAG_COLOR, Tag
 from tests.conftest import with_cls
 
 
@@ -71,20 +72,80 @@ def test_mentions_split_long(contest):
     assert len(out) > 1 and all(len(m) <= 2000 for m in out)
 
 
+def _texts(posts):
+    return "\n".join((p.content or "") for p in posts)
+
+
+def _ids(posts):
+    return [e.footer.text.split("#")[1].split(" ")[0] for p in posts for e in p.embeds]
+
+
 def test_backlog_filters_and_sorts(contest):
     a = with_cls(replace(contest, id=1, deadline=date(2026, 12, 30)), fit_score=60)
     b = with_cls(replace(contest, id=2, deadline=date(2026, 12, 31)), fit_score=90)
     c = with_cls(replace(contest, id=3, deadline=date(2026, 12, 8)), fit_score=99)
-    msgs = build_backlog_message([a, b, c], date(2026, 12, 5), 7)
-    text = "\n".join(msgs)
-    assert text.index("`#2`") < text.index("`#1`") and "`#3`" not in text
-    assert "/공모전 게시" in msgs[0]
+    posts = build_backlog_posts([a, b, c], date(2026, 12, 5), 7)
+    assert _ids(posts) == ["2", "1"]
+    assert len(posts) == 1 and "/공모전 게시" in posts[0].content
 
 
-def test_backlog_chunks(contest):
+def test_backlog_text_tail_chunks(contest):
     cs = [with_cls(replace(contest, id=i, deadline=date(2026, 12, 30)), fit_score=50) for i in range(100)]
-    msgs = build_backlog_message(cs, date(2026, 12, 5), 7)
-    assert len(msgs) > 1 and all(len(m) <= 2000 for m in msgs)
+    posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
+    assert len(posts) > 3 and all(len(p.content or "") <= 2000 for p in posts)
+    assert sum(len(p.embeds) for p in posts) == 20
+
+
+def test_poster_card_full(contest):
+    c = with_cls(replace(contest, id=105, image_url="https://x.test/a.png", popularity="7,618명 등록",
+                         location="온라인", deadline=date(2026, 12, 20)), fit_score=88, prize="1,000만원")
+    e = build_poster_card(c, date(2026, 12, 5))
+    assert e.color.value == TAG_COLOR[Tag.SECURITY]
+    assert e.author.name == "보안·CTF · Dev-Event"
+    assert e.title == c.title and e.url == c.source_url
+    assert e.description == "마감 D-15 · 상금 1,000만원 · 7,618명 등록 · 온라인"
+    assert e.thumbnail.url == "https://x.test/a.png"
+    assert e.footer.text == "적합도 88 · #105 · /공모전 게시 105"
+
+
+def test_poster_card_without_image_or_extras(contest):
+    c = with_cls(replace(contest, deadline=date(2026, 12, 20), prize_text=None), prize=None)
+    e = build_poster_card(c, date(2026, 12, 5))
+    assert not e.thumbnail and e.description == "마감 D-15"
+
+
+def test_backlog_posts_counts(contest):
+    def mk(n):
+        return [with_cls(replace(contest, id=i + 1, deadline=date(2026, 12, 30)), fit_score=100 - i)
+                for i in range(n)]
+    today = date(2026, 12, 5)
+    p0 = build_backlog_posts([], today, 7)
+    assert len(p0) == 1 and p0[0].embeds == [] and p0[0].content
+    p5 = build_backlog_posts(mk(5), today, 7)
+    assert len(p5) == 1 and len(p5[0].embeds) == 5
+    p25 = build_backlog_posts(mk(25), today, 7)
+    assert len(p25) >= 3 and [len(p.embeds) for p in p25[:2]] == [10, 10]
+    tail = "\n".join(p.content for p in p25[2:])
+    assert tail.count("`#") == 5 and all(not p.embeds for p in p25[2:])
+
+
+def test_backlog_posts_respect_6000_limit(contest):
+    cs = [with_cls(replace(contest, id=i + 1, title="가" * 256, deadline=date(2026, 12, 30),
+                           popularity="나" * 60, location="다" * 60),
+                   fit_score=90 - i, prize="라" * 500) for i in range(12)]
+    posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
+    assert all(sum(len(e) for e in p.embeds) <= 6000 for p in posts)
+    assert sum(len(p.embeds) for p in posts) == 12
+
+
+def test_contest_embed_has_thumbnail_and_extra_fields(contest):
+    c = replace(contest, image_url="https://x.test/a.png", popularity="N명", location="온라인")
+    e = build_contest_embed(c, [], date(2026, 12, 5))
+    assert e.thumbnail.url == "https://x.test/a.png"
+    names = [f.name for f in e.fields]
+    assert "인기" in names and "장소" in names
+    plain = build_contest_embed(contest, [], date(2026, 12, 5))
+    assert not plain.thumbnail and "인기" not in [f.name for f in plain.fields]
 
 
 def test_change_note():
@@ -97,8 +158,8 @@ def test_deadline_fallback_consistent_in_title_and_backlog(contest):
     # 공고에 마감이 없으면 카드처럼 분류 결과의 마감을 쓴다.
     c = with_cls(replace(contest, deadline=None), deadline=date(2099, 1, 1))
     assert thread_title(c).startswith("[D-")
-    msgs = build_backlog_message([c], date(2026, 12, 5), 7)
-    assert f"`#{c.id}`" in msgs[0] and "마감 D-" in msgs[0]
+    posts = build_backlog_posts([c], date(2026, 12, 5), 7)
+    assert _ids(posts) == [str(c.id)] and "마감 D-" in posts[0].embeds[0].description
 
 
 def test_source_names_cover_all_collectors(contest):

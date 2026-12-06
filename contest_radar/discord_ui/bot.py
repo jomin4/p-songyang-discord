@@ -21,7 +21,7 @@ from contest_radar.discord_ui.cards import (
     SOURCE_NAMES,
     MSG_LIMIT,
     chunk_text,  # 줄 단위 2000자 묶기(카드 모듈과 같은 규칙)
-    build_backlog_message,
+    build_backlog_posts,
     build_contest_embed,
     build_mention_batches,
     forum_tag_names,
@@ -319,13 +319,16 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             await self.log(alert, allowed_mentions=_ROLE_MENTIONS)
 
     async def _post_backlog(self, today: date) -> None:
-        chunks = build_backlog_message(self.repo.contests_with_status("stored"), today,
-                                       self.settings.backlog_min_days)
+        posts = build_backlog_posts(self.repo.contests_with_status("stored"), today,
+                                    self.settings.backlog_min_days)
         forum: discord.ForumChannel = await self._channel(FORUM_NAME)
-        posted = await forum.create_thread(name=backlog_title(today), content=chunks[0],
-                                           allowed_mentions=_NO_MENTIONS)
-        for chunk in chunks[1:]:
-            await posted.thread.send(chunk, allowed_mentions=_NO_MENTIONS)
+        first = posts[0]
+        posted = await forum.create_thread(
+            name=backlog_title(today), content=first.content, embeds=first.embeds,
+            allowed_mentions=_NO_MENTIONS)
+        for post in posts[1:]:
+            await posted.thread.send(content=post.content, embeds=post.embeds,
+                                     allowed_mentions=_NO_MENTIONS)
 
     async def _post_new(self) -> None:
         """outbox: 이번 실행 것만이 아니라 ready 공고 전부를 게시한다(크래시로 남은 것 포함).
