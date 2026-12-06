@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from contest_radar.collectors.base import REGISTRY, polite_get
+from contest_radar.collectors.base import REGISTRY, join_location, location_label, polite_get
 from contest_radar.core.dates import KST
 from contest_radar.models import RawContest
 
@@ -52,7 +52,7 @@ def _build(ev: dict) -> RawContest:
         event_end=_kst_date(ev.get("endsAt")),
         prize_text=None,
         description=" ".join(p for p in parts if p),
-        location=" · ".join(p.strip() for p in (ev.get("formatLabel"), ev.get("location")) if p and p.strip())[:30] or None,
+        location=join_location(location_label(ev.get("formatLabel")), ev.get("location")),
     )
 
 

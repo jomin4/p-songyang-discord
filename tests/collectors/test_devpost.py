@@ -105,7 +105,7 @@ async def test_poster_fields_first_item(respx_mock):
         "005/624/479/datas/medium_square.png"
     )
     assert first.popularity == "7,618명 등록"
-    assert first.location == "Online"
+    assert first.location == "온라인"
 
 
 async def test_devpost_protocol_relative_thumbnail_gets_https(respx_mock):
@@ -128,3 +128,12 @@ async def test_devpost_missing_poster_fields_are_none(respx_mock):
     async with make_client() as c:
         items = await DevpostCollector().fetch(c, TODAY)
     assert items and all(i.image_url is None and i.popularity is None and i.location is None for i in items)
+
+
+async def test_devpost_place_location_is_offline_label(respx_mock):
+    data = fixture_json("devpost.json")
+    data["hackathons"][0]["displayed_location"] = {"icon": "globe", "location": "Seoul, South Korea"}
+    respx_mock.get(url__startswith="https://devpost.com/api/hackathons").respond(json=data)
+    async with make_client() as c:
+        items = await DevpostCollector().fetch(c, TODAY)
+    assert items[0].location == "오프라인 · Seoul, South Korea"

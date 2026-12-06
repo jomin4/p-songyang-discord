@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 
 import httpx
 
-from contest_radar.collectors.base import REGISTRY, count_text, https_url, polite_get
+from contest_radar.collectors.base import REGISTRY, count_text, https_url, join_location, polite_get
 from contest_radar.config import Settings
 from contest_radar.core.dates import KST
 from contest_radar.models import RawContest
@@ -43,7 +43,7 @@ def _build(e: dict) -> RawContest:
         description=description,
         image_url=https_url(e.get("logo")),
         popularity=count_text(e.get("participants"), "{n}팀"),
-        location=(f"오프라인 · {location}"[:30] if e.get("onsite") and location else "온라인"),
+        location=(join_location("오프라인", location) if e.get("onsite") else "온라인"),
     )
 
 

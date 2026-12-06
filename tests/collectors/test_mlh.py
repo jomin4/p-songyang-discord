@@ -57,6 +57,6 @@ def test_registered():
 
 async def test_poster_fields(respx_mock):
     items, _ = await _fetch(respx_mock)
-    assert items[0].location == "In Person · Manhattan, Kansas"
-    assert items[1].location == "In Person · Toronto, Ontario"
+    assert items[0].location == "오프라인 · Manhattan, Kansas"
+    assert items[1].location == "오프라인 · Toronto, Ontario"
     assert all(i.image_url is None and i.popularity is None for i in items)

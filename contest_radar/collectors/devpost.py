@@ -6,7 +6,14 @@ from datetime import date
 
 import httpx
 
-from contest_radar.collectors.base import REGISTRY, count_text, https_url, polite_get
+from contest_radar.collectors.base import (
+    REGISTRY,
+    count_text,
+    https_url,
+    join_location,
+    location_label,
+    polite_get,
+)
 from contest_radar.models import RawContest
 
 log = logging.getLogger(__name__)
@@ -66,6 +73,14 @@ def parse_submission_end(text: str | None, today: date) -> date | None:
     return end
 
 
+def _location(raw: str | None) -> str | None:
+    place = (raw or "").strip()
+    if not place:
+        return None
+    label = location_label(place)
+    return label if label != place else join_location("오프라인", place)
+
+
 def _build(h: dict, today: date) -> RawContest:
     prize = strip_tags(h.get("prize_amount"))
     if prize in ("$0", "0"):
@@ -85,7 +100,7 @@ def _build(h: dict, today: date) -> RawContest:
         description=", ".join(themes),
         image_url=https_url(h.get("thumbnail_url")),
         popularity=count_text(h.get("registrations_count"), "{n}명 등록"),
-        location=((h.get("displayed_location") or {}).get("location") or "").strip()[:30] or None,
+        location=_location((h.get("displayed_location") or {}).get("location")),
     )
 
 

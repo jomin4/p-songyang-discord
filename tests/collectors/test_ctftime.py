@@ -108,3 +108,10 @@ async def test_ctftime_onsite_location(respx_mock, settings):
     data[0]["location"] = "France, Gennevilliers"
     items, _ = await _fetch(respx_mock, data, settings)
     assert items[0].location == "오프라인 · France, Gennevilliers"
+
+
+async def test_ctftime_onsite_without_location_is_offline(respx_mock, settings):
+    data = fixture_json("ctftime.json")[:1]
+    data[0].update(onsite=True, location="")
+    items, _ = await _fetch(respx_mock, data, settings)
+    assert items[0].location == "오프라인"

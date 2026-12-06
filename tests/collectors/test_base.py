@@ -136,3 +136,32 @@ async def test_polite_post_obeys_robots(respx_mock):
 def test_html_text_strips_tags_entities_and_truncated_tag():
     assert base.html_text("<p>a</p><p>b&nbsp;&amp;c</p><span style='x") == "a b &c"
     assert base.html_text(None) == ""
+
+
+def test_https_url_cases():
+    assert base.https_url("http://a.test/x.png") is None
+    assert base.https_url(None) is None and base.https_url("  ") is None
+    assert base.https_url("//cdn.test/x.png") == "https://cdn.test/x.png"
+    assert base.https_url("/img/x.png", base="https://a.test/p/") == "https://a.test/img/x.png"
+    assert base.https_url("/img/x.png") is None
+    assert base.https_url("https://a.org//media//x.png") == "https://a.org/media/x.png"
+    assert base.https_url("https://a.test/i?u=https://x/y#f//g") == "https://a.test/i?u=https://x/y#f//g"
+    assert base.https_url("https://a.test//i//j?u=//x") == "https://a.test/i/j?u=//x"
+
+
+def test_count_text_cases():
+    assert base.count_text(0, "{n}명") is None
+    assert base.count_text("abc", "{n}명") is None
+    assert base.count_text(None, "{n}명") is None
+    assert base.count_text(1234, "{n}명 등록") == "1,234명 등록"
+    assert base.count_text("7,618", "{n}팀") == "7,618팀"
+
+
+def test_location_helpers():
+    assert base.location_label("Digital Only") == "온라인"
+    assert base.location_label("ONLINE") == "온라인"
+    assert base.location_label("in person") == "오프라인"
+    assert base.location_label("Hybrid") == "온·오프라인 병행"
+    assert base.location_label("Seoul") == "Seoul"
+    assert base.join_location("오프라인", "x" * 40) == ("오프라인 · " + "x" * 40)[:30]
+    assert base.join_location(None, " ") is None

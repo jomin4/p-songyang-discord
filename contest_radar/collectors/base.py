@@ -174,8 +174,10 @@ def https_url(url: str | None, base: str | None = None) -> str | None:
     if not url.startswith("https://"):
         return None
     scheme, rest = url.split("://", 1)
-    host, sep, path = rest.partition("/")
-    return f"{scheme}://{host}{sep}{re.sub(r'/{2,}', '/', path.lstrip('/'))}"
+    m = re.search(r"[?#]", rest)
+    head, tail = (rest[: m.start()], rest[m.start():]) if m else (rest, "")
+    host, sep, path = head.partition("/")
+    return f"{scheme}://{host}{sep}{re.sub(r'/{2,}', '/', path.lstrip('/'))}{tail}"
 
 
 def count_text(value: object, template: str) -> str | None:
@@ -185,3 +187,23 @@ def count_text(value: object, template: str) -> str | None:
     except (TypeError, ValueError):
         return None
     return template.format(n=f"{n:,}") if n > 0 else None
+
+
+_LOCATION_LABELS = {
+    "online": "온라인",
+    "digital only": "온라인",
+    "in person": "오프라인",
+    "hybrid": "온·오프라인 병행",
+}
+LOCATION_MAX = 30
+
+
+def location_label(label: str | None) -> str:
+    """영문 개최 방식 라벨(Online, In Person 등)을 한국어로 바꾼다. 모르는 값은 그대로 둔다."""
+    text = (label or "").strip()
+    return _LOCATION_LABELS.get(text.lower(), text)
+
+
+def join_location(*parts: str | None) -> str | None:
+    """빈 조각을 빼고 ' · '로 잇고 30자로 자른다. 비면 None."""
+    return " · ".join(p.strip() for p in parts if p and p.strip())[:LOCATION_MAX] or None
