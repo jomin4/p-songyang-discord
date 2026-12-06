@@ -172,3 +172,20 @@ def test_source_names_cover_all_collectors(contest):
     }
     e = build_contest_embed(replace(contest, source="wevity"), [], date(2026, 12, 5))
     assert e.author.name == "위비티 · 국내"
+
+
+def test_backlog_posts_overflow_defers_cards(contest, monkeypatch):
+    from contest_radar.discord_ui import cards
+
+    limit = 1500
+    monkeypatch.setattr(cards, "EMBED_TOTAL", limit)
+    cs = [with_cls(replace(contest, id=i + 1, title="가" * 256, deadline=date(2026, 12, 30),
+                           popularity="나" * 60, location="다" * 60),
+                   fit_score=100 - i, prize="라" * 500) for i in range(25)]
+    posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
+    card_posts = [p for p in posts if p.embeds]
+    assert len(card_posts) > 2  # 10+10 분할보다 더 잘게 나뉜다
+    assert all(sum(len(e) for e in p.embeds) <= limit for p in card_posts)
+    assert _ids(posts) == [str(i) for i in range(1, 21)]  # 순위 순서, 중복·누락 없음
+    tail = [p for p in posts if not p.embeds and p.content != cards.BACKLOG_HEADER]
+    assert "\n".join(p.content for p in tail).count("`#") == 5
