@@ -323,12 +323,27 @@ class RadarBot(DiscordProjectOps, commands.Bot):
                                     self.settings.backlog_min_days)
         forum: discord.ForumChannel = await self._channel(FORUM_NAME)
         first = posts[0]
-        posted = await forum.create_thread(
-            name=backlog_title(today), content=first.content, embeds=first.embeds,
-            allowed_mentions=_NO_MENTIONS)
+        try:
+            posted = await forum.create_thread(
+                name=backlog_title(today), content=first.content, embeds=first.embeds,
+                allowed_mentions=_NO_MENTIONS)
+        except discord.HTTPException:
+            if not first.embeds:
+                raise
+            logger.warning("백로그 임베드 게시 실패, 텍스트로 다시 시도")
+            posted = await forum.create_thread(
+                name=backlog_title(today), content=first.fallback,
+                allowed_mentions=_NO_MENTIONS)
         for post in posts[1:]:
-            await posted.thread.send(content=post.content, embeds=post.embeds,
-                                     allowed_mentions=_NO_MENTIONS)
+            try:
+                await posted.thread.send(content=post.content, embeds=post.embeds,
+                                         allowed_mentions=_NO_MENTIONS)
+            except discord.HTTPException:
+                if not post.embeds:
+                    raise
+                logger.warning("백로그 임베드 전송 실패, 텍스트로 다시 시도")
+                await posted.thread.send(content=post.fallback,
+                                         allowed_mentions=_NO_MENTIONS)
 
     async def _post_new(self) -> None:
         """outbox: 이번 실행 것만이 아니라 ready 공고 전부를 게시한다(크래시로 남은 것 포함).

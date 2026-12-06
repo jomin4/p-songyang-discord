@@ -163,5 +163,22 @@ def test_location_helpers():
     assert base.location_label("in person") == "오프라인"
     assert base.location_label("Hybrid") == "온·오프라인 병행"
     assert base.location_label("Seoul") == "Seoul"
-    assert base.join_location("오프라인", "x" * 40) == ("오프라인 · " + "x" * 40)[:30]
+    joined = base.join_location("오프라인", "x" * 40)
+    assert len(joined) == 30 and joined.endswith("…") and joined.startswith("오프라인 · x")
+    assert base.location_label("Virtual") == "온라인"
+    assert base.location_label("Remote") == "온라인"
+    assert base.location_label("Online Only") == "온라인"
     assert base.join_location(None, " ") is None
+
+
+def test_https_url_hardening():
+    assert base.https_url("https://a.test/upload/a b.jpg") == "https://a.test/upload/a%20b.jpg"
+    assert base.https_url("https://a.test/업로드/사진.jpg") == (
+        "https://a.test/%EC%97%85%EB%A1%9C%EB%93%9C/%EC%82%AC%EC%A7%84.jpg")
+    assert base.https_url("https://a.test/a%23b%20c.jpg") == "https://a.test/a%23b%20c.jpg"
+    assert base.https_url("https://a.test/x.png?a=1&b=2#f") == "https://a.test/x.png?a=1&b=2#f"
+    assert base.https_url("https://a.test/x.png?q=a b") is None
+    assert base.https_url("https://a.test/x\n.png") is None
+    assert base.https_url("https://a.test/x\x00.png") is None
+    assert base.https_url("https://a.test/" + "a" * 2000) is None
+    assert base.https_url("https://a.test/" + "a" * 1900) is not None

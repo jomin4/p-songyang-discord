@@ -9,6 +9,7 @@ import httpx
 from contest_radar.collectors.base import REGISTRY, polite_get
 from contest_radar.config import Settings
 from contest_radar.core.dates import parse_kr_range
+from contest_radar.core.text import truncate
 from contest_radar.models import RawContest
 
 log = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ def _location(tags: list[str]) -> str | None:
     offline = next((t for t in tags if t.startswith("오프라인")), None)
     if offline:
         m = re.match(r"오프라인\s*\((.+)\)", offline)
-        return f"오프라인 · {m.group(1).strip()}"[:30] if m else "오프라인"
+        return truncate(f"오프라인 · {m.group(1).strip()}", 30) if m else "오프라인"
     return "온라인" if "온라인" in tags else None
 
 

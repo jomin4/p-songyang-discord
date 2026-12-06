@@ -138,6 +138,7 @@ def chunk_text(lines: list[str], header: str = "") -> list[str]:
 class BacklogPost(NamedTuple):
     content: str | None
     embeds: list[discord.Embed]
+    fallback: str | None = None  # 임베드가 거절될 때 대신 보내는 한 줄 텍스트 형식
 
 
 CARDS_PER_POST = 10
@@ -183,17 +184,24 @@ def build_backlog_posts(contests: list[Contest], today: date, min_days: int) -> 
     if not keep:
         return [BacklogPost(BACKLOG_HEADER, [])]
     groups: list[list[discord.Embed]] = []
+    lines: list[list[str]] = []
     cur: list[discord.Embed] = []
+    cur_lines: list[str] = []
     total = 0
     for c in keep[:CARD_LIMIT]:
         card = build_poster_card(c, today)
         if cur and (len(cur) >= CARDS_PER_POST or total + len(card) > EMBED_TOTAL):
             groups.append(cur)
-            cur, total = [], 0
+            lines.append(cur_lines)
+            cur, cur_lines, total = [], [], 0
         cur.append(card)
+        cur_lines.append(_list_line(c, today))
         total += len(card)
     groups.append(cur)
-    posts = [BacklogPost(BACKLOG_HEADER if i == 0 else None, g) for i, g in enumerate(groups)]
+    lines.append(cur_lines)
+    posts = [BacklogPost(BACKLOG_HEADER if i == 0 else None, g,
+                         truncate("\n".join(([BACKLOG_HEADER] if i == 0 else []) + ls), MSG_LIMIT))
+             for i, (g, ls) in enumerate(zip(groups, lines))]
     rest = [_list_line(c, today) for c in keep[CARD_LIMIT:]]
     posts += [BacklogPost(text, []) for text in chunk_text(rest)]
     return posts

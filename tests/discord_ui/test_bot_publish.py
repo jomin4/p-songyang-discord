@@ -15,8 +15,11 @@ class FakeThread:
         self.id = tid
         self.sent: list[str] = []
         self.posts: list[dict] = []
+        self.reject_embeds = False
 
     async def send(self, content=None, **kw):
+        if self.reject_embeds and kw.get("embeds"):
+            raise discord.HTTPException(SimpleNamespace(status=400, reason="Bad"), "bad embed")
         self.sent.append(content)
         self.posts.append({"content": content, **kw})
 
@@ -240,3 +243,34 @@ async def test_post_backlog_sends_embeds_without_mentions(repo, settings, raw):
     more = t["thread"].posts
     assert len(more) == 1 and len(more[0]["embeds"]) == 2
     assert more[0]["allowed_mentions"].roles is False
+
+
+def _http_exc():
+    return discord.HTTPException(SimpleNamespace(status=400, reason="Bad Request"), "bad embed")
+
+
+async def test_post_backlog_falls_back_to_text_when_embeds_rejected(repo, settings, raw):
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    items = [replace(raw, source_url=f"u{i}", title=f"공고 {i}") for i in range(12)]
+    bot, ch = await make_bot(repo, settings, items)
+    forum = ch["신규-공모전"]
+    real_create = forum.create_thread
+    calls: list[dict] = []
+
+    async def create(*, name, **kw):
+        calls.append(kw)
+        if kw.get("embeds"):
+            raise _http_exc()
+        thread = await real_create(name=name, **kw)
+        thread.thread.reject_embeds = True
+        return thread
+
+    forum.create_thread = create
+    await bot.run_and_publish()
+    assert len(calls) == 2 and calls[0]["embeds"] and not calls[1].get("embeds")
+    t = forum.threads[0]
+    assert "공고 " in t["content"] and len(t["content"]) <= 2000
+    assert t["allowed_mentions"].everyone is False and t["allowed_mentions"].roles is False
+    posts = t["thread"].posts
+    assert len(posts) == 1 and "공고 " in posts[0]["content"] and not posts[0].get("embeds")
+    assert posts[0]["allowed_mentions"].roles is False

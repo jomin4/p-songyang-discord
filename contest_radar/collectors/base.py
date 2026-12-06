@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Protocol
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
 from contest_radar.config import Settings
+from contest_radar.core.text import truncate
 from contest_radar.models import RawContest
 
 USER_AGENT = "contest-radar-bot/1.0"
@@ -162,6 +163,10 @@ async def polite_post(
     return await _polite_request(client, "POST", url, throttle, **kw)
 
 
+_PATH_SAFE = "/%:@!$&'()*+,;=-._~"
+URL_MAX = 2000
+
+
 def https_url(url: str | None, base: str | None = None) -> str | None:
     """이미지 주소를 절대 https URL로 정리한다. 못 만들면 None."""
     url = (url or "").strip()
@@ -171,13 +176,17 @@ def https_url(url: str | None, base: str | None = None) -> str | None:
         url = "https:" + url
     elif base and not url.startswith(("http://", "https://")):
         url = urljoin(base, url)
-    if not url.startswith("https://"):
+    if not url.startswith("https://") or re.search(r"[\x00-\x1f\x7f]", url):
         return None
     scheme, rest = url.split("://", 1)
     m = re.search(r"[?#]", rest)
     head, tail = (rest[: m.start()], rest[m.start():]) if m else (rest, "")
     host, sep, path = head.partition("/")
-    return f"{scheme}://{host}{sep}{re.sub(r'/{2,}', '/', path.lstrip('/'))}{tail}"
+    path = quote(re.sub(r"/{2,}", "/", path.lstrip("/")), safe=_PATH_SAFE)
+    result = f"{scheme}://{host}{sep}{path}{tail}"
+    if len(result) > URL_MAX or re.search(r"[\s\x00-\x1f\x7f]", result):
+        return None  # 디스코드가 임베드 URL 하나로 메시지 전체를 거절하므로 안전하지 않으면 버린다
+    return result
 
 
 def count_text(value: object, template: str) -> str | None:
@@ -194,6 +203,9 @@ _LOCATION_LABELS = {
     "digital only": "온라인",
     "in person": "오프라인",
     "hybrid": "온·오프라인 병행",
+    "virtual": "온라인",
+    "remote": "온라인",
+    "online only": "온라인",
 }
 LOCATION_MAX = 30
 
@@ -206,4 +218,4 @@ def location_label(label: str | None) -> str:
 
 def join_location(*parts: str | None) -> str | None:
     """빈 조각을 빼고 ' · '로 잇고 30자로 자른다. 비면 None."""
-    return " · ".join(p.strip() for p in parts if p and p.strip())[:LOCATION_MAX] or None
+    return truncate(" · ".join(p.strip() for p in parts if p and p.strip()), LOCATION_MAX) or None

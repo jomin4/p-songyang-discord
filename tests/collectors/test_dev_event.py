@@ -88,3 +88,10 @@ async def test_location_from_category_tags(respx_mock):
     assert "오프라인 · 부산" in locs  # 온라인과 오프라인이 같이 있으면 오프라인 장소를 쓴다
     assert all(i.image_url is None and i.popularity is None for i in items)
     assert all(l is None or len(l) <= 30 for l in locs)
+
+
+def test_long_location_is_ellipsized():
+    from contest_radar.collectors.dev_event import _location
+    loc = _location(["오프라인 (" + "가" * 40 + ")"])
+    assert len(loc) == 30 and loc.endswith("…")
+
