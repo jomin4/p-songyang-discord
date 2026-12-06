@@ -91,3 +91,11 @@ def test_change_note():
     assert build_change_note({"deadline": (date(2026, 12, 17), date(2026, 12, 24))}) == "마감 연장 12.17 → 12.24"
     assert build_change_note({"deadline": (date(2026, 12, 24), date(2026, 12, 17))}) == "마감 변경 12.24 → 12.17"
     assert build_change_note({"prize_text": ("a", "b")}) == "상금 변경 a → b"
+
+
+def test_deadline_fallback_consistent_in_title_and_backlog(contest):
+    # 공고에 마감이 없으면 카드처럼 분류 결과의 마감을 쓴다.
+    c = with_cls(replace(contest, deadline=None), deadline=date(2099, 1, 1))
+    assert thread_title(c).startswith("[D-")
+    msgs = build_backlog_message([c], date(2026, 12, 5), 7)
+    assert f"`#{c.id}`" in msgs[0] and "마감 D-" in msgs[0]

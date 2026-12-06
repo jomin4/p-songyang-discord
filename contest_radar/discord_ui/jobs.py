@@ -18,7 +18,7 @@ from contest_radar.discord_ui.cards import (
 )
 from contest_radar.discord_ui.projects import refresh_schedule_board, schedule_items
 from contest_radar.discord_ui.schedule import ProjectDates, build_event_specs
-from contest_radar.models import Contest
+from contest_radar.models import Contest, effective_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,6 @@ CH_LOG = "봇-로그"
 CH_REMIND = "마감-임박"
 CH_DIGEST = "주간-다이제스트"
 QUIET_WEEK = "이번 주는 조용하네요"
-_KIND = {7: "d7", 3: "d3"}
 _WEEKDAYS = "월화수목금토일"
 
 
@@ -36,7 +35,8 @@ def thread_link(guild_id: int, thread_id: int) -> str:
 
 def build_reminder(c: Contest, days: int, joiner_ids: list[int], link: str = "") -> str:
     mentions = " ".join(f"<@{u}>" for u in joiner_ids)
-    msg = f"⏰ D-{days} · {truncate(c.title, 100)} — {mentions} 아직 확정 전이에요."
+    label = "D-DAY" if days == 0 else f"D-{days}"
+    msg = f"⏰ {label} · {truncate(c.title, 100)} — {mentions} 아직 확정 전이에요."
     return f"{msg} 카드: {link}" if link else msg
 
 
@@ -48,8 +48,8 @@ def build_digest(deadlines_this_week: list[Contest],
     sunday = monday + timedelta(days=6)
     counts = join_counts or {}
     due = sorted((c for c in deadlines_this_week
-                  if c.deadline and monday <= c.deadline <= sunday),
-                 key=lambda c: (c.deadline, c.id))
+                  if (d := effective_deadline(c)) and monday <= d <= sunday),
+                 key=lambda c: (effective_deadline(c), c.id))
     items = sorted((it for it in schedule_items if monday <= it[0] <= sunday),
                    key=lambda it: (it[0], it[1]))
     if not due and not items:
@@ -57,7 +57,7 @@ def build_digest(deadlines_this_week: list[Contest],
     lines = [f"📅 이번 주 ({monday:%m.%d} ~ {sunday:%m.%d})"]
     if due:
         lines.append("**마감 공고**")
-        lines += [f"- {dday(c.deadline, today)} · {truncate(c.title, 80)}"
+        lines += [f"- {dday(effective_deadline(c), today)} · {truncate(c.title, 80)}"
                   f" · 참여 희망 {counts.get(c.id, 0)}명" for c in due]
     if items:
         lines.append("**진행 중 프로젝트 일정**")
@@ -70,7 +70,7 @@ def build_digest(deadlines_this_week: list[Contest],
 
 
 async def run_reminders(bot: Any, today: date) -> None:
-    for c, days in bot.repo.reminder_candidates(today):
+    for c, days, kind in bot.repo.reminder_candidates(today):
         joiners = [r.user_id for r in bot.repo.responses(c.id) if r.choice == "join"]
         if not joiners or c.forum_thread_id is None:
             continue
@@ -83,7 +83,16 @@ async def run_reminders(bot: Any, today: date) -> None:
             logger.exception("리마인드 전송 실패: %s", c.id)
             await bot.log(f"리마인드 #{c.id} 전송 실패: {e!r}")
             continue
-        bot.repo.mark_reminder(c.id, _KIND[days])
+        bot.repo.mark_reminder(c.id, kind)
+
+
+async def refresh_board_daily(bot: Any) -> None:
+    """`#일정` 보드는 이번 달·다음 달만 보여 주므로 달이 바뀌면 다시 그려야 한다. 매일 갱신한다."""
+    try:
+        await refresh_schedule_board(bot)
+    except Exception as e:  # 보드 실패가 예약 작업을 죽이지 않게 기록만 한다
+        logger.exception("#일정 보드 갱신 실패")
+        await bot.log(f"#일정 보드 갱신 실패: {e!r}")
 
 
 def build_usage_report(input_tokens: int, output_tokens: int) -> str:

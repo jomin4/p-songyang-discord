@@ -67,3 +67,54 @@ async def test_run_digest_no_ping(fake_bot, repo, posted_id_deadline_in_7_days):
     await run_digest(fake_bot, date(2026, 12, 7))
     out = fake_bot.sent["주간-다이제스트"]
     assert "참여 희망 1명" in out[0] and fake_bot.sent_pings["주간-다이제스트"] == [False]
+
+
+async def test_reminder_dday_label(fake_bot, repo, posted_id_deadline_in_7_days):
+    cid = posted_id_deadline_in_7_days  # 마감 12-12
+    repo.set_post(cid, 555, 556)
+    repo.upsert_response(cid, 1, "join", None)
+    await run_reminders(fake_bot, date(2026, 12, 12))
+    sent = fake_bot.sent["마감-임박"]
+    assert len(sent) == 1 and "D-DAY" in sent[0]
+    assert repo.reminder_candidates(date(2026, 12, 12)) == []
+
+
+async def test_daily_board_refresh(fake_bot, repo):
+    from contest_radar.discord_ui.jobs import refresh_board_daily
+    from tests.discord_ui.conftest import SCHEDULE_CHANNEL_ID
+
+    await refresh_board_daily(fake_bot)
+    assert [m["channel_id"] for m in fake_bot.messages.values()] == [SCHEDULE_CHANNEL_ID]
+    await refresh_board_daily(fake_bot)  # 두 번째부터는 같은 메시지를 고친다
+    assert len(fake_bot.messages) == 1 and len(fake_bot.edits) == 1
+
+
+async def test_daily_board_refresh_failure_logged(fake_bot, repo):
+    from contest_radar.discord_ui.jobs import refresh_board_daily
+
+    fake_bot.fail_once.add("send_message")
+    await refresh_board_daily(fake_bot)
+    assert any("일정" in m for m in fake_bot.logs)
+
+
+async def test_bot_remind_refreshes_board_even_if_reminders_fail(repo, settings, monkeypatch):
+    from contest_radar.discord_ui import bot as bot_module
+    from contest_radar.discord_ui.bot import RadarBot
+
+    calls = []
+
+    async def broken(bot, today):
+        raise RuntimeError("boom")
+
+    async def board(bot):
+        calls.append("board")
+
+    async def log(msg, **kw):
+        calls.append(msg)
+
+    monkeypatch.setattr(bot_module, "run_reminders", broken)
+    monkeypatch.setattr(bot_module, "refresh_board_daily", board)
+    bot = RadarBot(settings, repo, [], None)
+    bot.log = log  # type: ignore[method-assign]
+    await bot.remind()
+    assert calls[-1] == "board" and any("리마인드 실행 실패" in str(c) for c in calls)

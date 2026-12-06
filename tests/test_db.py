@@ -18,9 +18,48 @@ def test_reminder_candidates(repo, raw):
     cid = repo.insert_contest(replace(raw, deadline=date(2026, 12, 12)), "k")
     repo.set_status(cid, "posted")
     repo.upsert_response(cid, 1, "join", None)
-    assert [(c.id, d) for c, d in repo.reminder_candidates(date(2026, 12, 5))] == [(cid, 7)]
+    assert [(c.id, d, k) for c, d, k in repo.reminder_candidates(date(2026, 12, 5))] == [
+        (cid, 7, "d7")]
     repo.mark_reminder(cid, "d7")
     assert repo.reminder_candidates(date(2026, 12, 5)) == []
+
+
+def _cands(repo, today):
+    return [(c.id, d, k) for c, d, k in repo.reminder_candidates(today)]
+
+
+def test_reminder_windows(repo, raw):
+    # 4~7일 남으면 d7, 0~3일 남으면 d3. 정확히 D-7/D-3에 실행되지 않아도(다운타임) 보낸다.
+    cid = repo.insert_contest(replace(raw, deadline=date(2026, 12, 12)), "k")
+    repo.set_status(cid, "posted")
+    repo.upsert_response(cid, 1, "join", None)
+    assert _cands(repo, date(2026, 12, 4)) == []                   # D-8
+    assert _cands(repo, date(2026, 12, 7)) == [(cid, 5, "d7")]     # D-5
+    repo.mark_reminder(cid, "d7")
+    assert _cands(repo, date(2026, 12, 8)) == []                   # D-4, d7 이미 보냄
+    assert _cands(repo, date(2026, 12, 10)) == [(cid, 2, "d3")]    # D-2
+    repo.mark_reminder(cid, "d3")
+    assert _cands(repo, date(2026, 12, 12)) == []                  # D-DAY, d3 이미 보냄
+    assert _cands(repo, date(2026, 12, 13)) == []                  # 마감 지남
+
+
+def test_reminder_d3_window_without_d7_sends_only_d3(repo, raw):
+    cid = repo.insert_contest(replace(raw, deadline=date(2026, 12, 12)), "k")
+    repo.set_status(cid, "posted")
+    repo.upsert_response(cid, 1, "join", None)
+    assert _cands(repo, date(2026, 12, 11)) == [(cid, 1, "d3")]
+    repo.mark_reminder(cid, "d3")
+    assert _cands(repo, date(2026, 12, 11)) == []
+
+
+def test_reminder_uses_classification_deadline_fallback(repo, raw):
+    cid = repo.insert_contest(replace(raw, deadline=None), "k")
+    repo.set_classification(cid, Classification(is_it=True, tags=[Tag.AI], summary=[],
+                                                deadline=date(2026, 12, 12), fit_score=80,
+                                                reason="r"))
+    repo.set_status(cid, "posted")
+    repo.upsert_response(cid, 1, "join", None)
+    assert _cands(repo, date(2026, 12, 5)) == [(cid, 7, "d7")]
 
 
 def test_reminder_skips_confirmed_and_no_joiners(repo, raw):

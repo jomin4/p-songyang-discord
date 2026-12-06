@@ -27,7 +27,13 @@ from contest_radar.discord_ui.cards import (
     forum_tag_names,
     thread_title,
 )
-from contest_radar.discord_ui.jobs import apply_updates, run_digest, run_reminders, run_usage_report
+from contest_radar.discord_ui.jobs import (
+    apply_updates,
+    refresh_board_daily,
+    run_digest,
+    run_reminders,
+    run_usage_report,
+)
 from contest_radar.discord_ui.project_cmds import (
     POSTABLE_STATUSES,
     make_contest_group,
@@ -56,6 +62,8 @@ COLLECT_HOURS = (9, 13, 18, 22)
 REMINDER_CRON = {"hour": 9, "minute": 5}                      # 마감 리마인드
 DIGEST_CRON = {"day_of_week": "mon", "hour": 9, "minute": 0}  # 주간 다이제스트
 USAGE_REPORT_CRON = {"day_of_week": "mon", "hour": 9, "minute": 10}  # Task 15: 토큰 사용량 보고
+# 재시작·이벤트 루프 지연으로 놓친 실행은 5분 안이면 한 번만(밀린 것은 합쳐서) 돈다.
+JOB_OPTIONS = {"misfire_grace_time": 300, "coalesce": True}
 
 _NO_MENTIONS = discord.AllowedMentions.none()
 _ROLE_MENTIONS = discord.AllowedMentions(everyone=False, users=False, roles=True)
@@ -108,14 +116,14 @@ def register_jobs(scheduler: AsyncIOScheduler, collect: Callable[[], Awaitable[N
                   usage_report: Callable[[], Awaitable[None]] | None = None) -> None:
     for h in COLLECT_HOURS:
         scheduler.add_job(collect, CronTrigger(hour=h, minute=0, timezone=KST),
-                          id=f"collect_{h:02d}", replace_existing=True)
+                          id=f"collect_{h:02d}", replace_existing=True, **JOB_OPTIONS)
     scheduler.add_job(remind, CronTrigger(**REMINDER_CRON, timezone=KST),
-                      id="reminder", replace_existing=True)
+                      id="reminder", replace_existing=True, **JOB_OPTIONS)
     scheduler.add_job(digest, CronTrigger(**DIGEST_CRON, timezone=KST),
-                      id="digest", replace_existing=True)
+                      id="digest", replace_existing=True, **JOB_OPTIONS)
     if usage_report is not None:
         scheduler.add_job(usage_report, CronTrigger(**USAGE_REPORT_CRON, timezone=KST),
-                          id="usage_report", replace_existing=True)
+                          id="usage_report", replace_existing=True, **JOB_OPTIONS)
 
 
 # --- 봇 ---
@@ -217,11 +225,13 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         await ch.send(content, allowed_mentions=_USER_MENTIONS if ping_users else _NO_MENTIONS)
 
     async def remind(self) -> None:
+        """매일 09:05: 마감 리마인드, 그리고 `#일정` 보드 갱신(달이 바뀌면 보이는 범위가 바뀐다)."""
         try:
             await run_reminders(self, today_kst())
         except Exception as e:  # 예약 작업이 조용히 죽지 않게 남긴다
             logger.exception("리마인드 실행 실패")
             await self.log(f"리마인드 실행 실패: {e!r}")
+        await refresh_board_daily(self)
 
     async def digest(self) -> None:
         try:

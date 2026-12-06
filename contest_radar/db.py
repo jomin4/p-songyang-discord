@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 from contest_radar.core.dates import KST
-from contest_radar.models import Classification, Contest, ContestStatus, RawContest
+from contest_radar.models import (
+    Classification,
+    Contest,
+    ContestStatus,
+    RawContest,
+    effective_deadline,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS contests (
@@ -278,22 +284,32 @@ class Repo:
                                (*vals, contest_id))
 
     # --- reminders ---
-    def reminder_candidates(self, today: date) -> list[tuple[Contest, int]]:
+    def reminder_candidates(self, today: date) -> list[tuple[Contest, int, str]]:
+        """(공고, 남은 일수, 종류). 4~7일 남으면 d7, 0~3일 남으면 d3를 종류마다 한 번 보낸다.
+        정확히 D-7/D-3에 실행되지 않아도(다운타임) 창 안이면 보낸다. d7 창을 놓치고 d3 창에
+        들어왔으면 d3만 보낸다. 참여 희망자가 있고 확정 전(posted)인 공고만."""
         rows = self._conn.execute(
-            "SELECT * FROM contests c WHERE c.status='posted' AND c.deadline IS NOT NULL"
+            "SELECT * FROM contests c WHERE c.status='posted'"
             " AND EXISTS (SELECT 1 FROM responses r WHERE r.contest_id=c.id"
             " AND r.choice='join') ORDER BY c.id").fetchall()
-        out: list[tuple[Contest, int]] = []
+        out: list[tuple[Contest, int, str]] = []
         for row in rows:
             c = self._contest(row)
-            days = (c.deadline - today).days  # type: ignore[operator]
-            if days not in (7, 3):
+            deadline = effective_deadline(c)
+            if deadline is None:
+                continue
+            days = (deadline - today).days
+            if 4 <= days <= 7:
+                kind = "d7"
+            elif 0 <= days <= 3:
+                kind = "d3"
+            else:
                 continue
             sent = self._conn.execute(
                 "SELECT 1 FROM reminders_sent WHERE contest_id=? AND kind=?",
-                (c.id, f"d{days}")).fetchone()
+                (c.id, kind)).fetchone()
             if not sent:
-                out.append((c, days))
+                out.append((c, days, kind))
         return out
 
     def mark_reminder(self, contest_id: int, kind: str) -> None:

@@ -84,6 +84,8 @@ def test_register_jobs():
     assert (r["hour"], r["minute"]) == ("9", "5")
     d = {f.name: str(f) for f in jobs["digest"].trigger.fields}
     assert (d["day_of_week"], d["hour"], d["minute"]) == ("mon", "9", "0")
+    for j in jobs.values():  # 재시작·지연으로 놓친 실행은 5분 안이면 한 번만 돈다
+        assert j.misfire_grace_time == 300 and j.coalesce is True
 
 
 def test_excluded_line_truncates_long_title(contest):
@@ -101,3 +103,4 @@ def test_register_jobs_usage_report():
     f = {x.name: str(x) for x in j.trigger.fields}
     assert (f["day_of_week"], f["hour"], f["minute"]) == ("mon", "9", "10")
     assert str(j.trigger.timezone) == "Asia/Seoul"
+    assert j.misfire_grace_time == 300 and j.coalesce is True

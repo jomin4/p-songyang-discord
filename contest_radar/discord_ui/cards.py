@@ -7,7 +7,14 @@ import discord
 from contest_radar.core.dates import dday, today_kst
 from contest_radar.core.text import truncate
 from contest_radar.db import Response
-from contest_radar.models import REGION_LABELS, TAG_COLOR, TAG_LABELS, Contest, Tag
+from contest_radar.models import (
+    REGION_LABELS,
+    TAG_COLOR,
+    TAG_LABELS,
+    Contest,
+    Tag,
+    effective_deadline,
+)
 
 SOURCE_NAMES = {"dev_event": "Dev-Event", "devpost": "Devpost", "ctftime": "CTFtime"}
 FORMAT_LABELS = {"online": "온라인", "offline": "오프라인", "hybrid": "온·오프라인"}
@@ -33,7 +40,7 @@ def _build(c: Contest, responses: list[Response], today: date, channel_id: int |
            desc_limit: int, field_limit: int) -> discord.Embed:
     cl = c.classification
     tags = cl.tags if cl else []
-    deadline = c.deadline or (cl.deadline if cl else None)
+    deadline = effective_deadline(c)
     labels = " · ".join(TAG_LABELS[t] for t in tags)
     head = " · ".join(p for p in (labels, dday(deadline, today)) if p)
     summary = "\n".join(f"• {s}" for s in (cl.summary if cl else []))
@@ -96,7 +103,7 @@ def forum_tag_names(c: Contest) -> list[str]:
 
 
 def thread_title(c: Contest) -> str:
-    prefix = f"[{dday(c.deadline, today_kst())}] "
+    prefix = f"[{dday(effective_deadline(c), today_kst())}] "
     return prefix + truncate(c.title, 100 - len(prefix))
 
 
@@ -118,14 +125,15 @@ def chunk_text(lines: list[str], header: str = "") -> list[str]:
 
 
 def build_backlog_message(contests: list[Contest], today: date, min_days: int) -> list[str]:
-    keep = [c for c in contests if c.deadline and (c.deadline - today).days >= min_days]
+    keep = [c for c in contests
+            if (d := effective_deadline(c)) is not None and (d - today).days >= min_days]
     keep.sort(key=_fit, reverse=True)
     lines = []
     for c in keep:
         tags = c.classification.tags if c.classification else []
         tag = TAG_LABELS[tags[0]] if tags else "-"
         lines.append(
-            f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · 마감 {dday(c.deadline, today)} · 적합도 {_fit(c)}"
+            f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · 마감 {dday(effective_deadline(c), today)} · 적합도 {_fit(c)}"
         )
     header = "관심 있는 공고는 `/공모전 게시 <id>`로 카드를 올릴 수 있어요."
     return chunk_text(lines, header) if lines else [header]

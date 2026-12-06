@@ -102,3 +102,8 @@ class Contest:
     card_message_id: int | None
     dedupe_key: str
     created_at: datetime
+
+
+def effective_deadline(c: Contest) -> date | None:
+    """공고의 마감, 없으면 분류 결과의 마감. 카드·스레드 제목·백로그·다이제스트·리마인드가 함께 쓴다."""
+    return c.deadline or (c.classification.deadline if c.classification else None)
