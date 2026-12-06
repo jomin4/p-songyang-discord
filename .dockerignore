@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+data/
+.git
+.gitignore
+.superpowers
+docs
+tests
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info

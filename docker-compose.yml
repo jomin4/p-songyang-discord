@@ -1,0 +1,17 @@
+services:
+  radar:
+    build: .
+    env_file: .env
+    environment:
+      TZ: Asia/Seoul
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    restart: unless-stopped
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # 봇은 밖으로만 연결하므로 열어 둘 포트가 없다.
