@@ -46,3 +46,33 @@ def test_refresh_card_edits_embed_with_responses(repo, posted_id):
     text = " ".join(f.value or "" for f in seen["embed"].fields)
     assert "<@7>" in text and "보안" in text
     assert seen["allowed_mentions"].users is False
+
+
+def test_refresh_card_safely_unarchives_thread_first(repo, posted_id):
+    from types import SimpleNamespace
+
+    from contest_radar.discord_ui.views import _refresh_card_safely
+
+    calls = []
+
+    class Thread:
+        archived = True
+
+        async def edit(self, **kw):
+            calls.append(("thread", kw))
+            self.archived = False
+
+    class Message:
+        async def edit(self, **kw):
+            if thread.archived:
+                raise RuntimeError("50083 archived")
+            calls.append(("message", kw))
+
+    async def log(msg):
+        calls.append(("log", msg))
+
+    thread = Thread()
+    interaction = SimpleNamespace(channel=thread, client=SimpleNamespace(repo=repo, log=log))
+    asyncio.run(_refresh_card_safely(interaction, Message(), posted_id))
+    assert [c[0] for c in calls] == ["thread", "message"]
+    assert calls[0][1] == {"archived": False}

@@ -271,6 +271,12 @@ _USER_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True
 _MEMBER_PERMS = discord.PermissionOverwrite(view_channel=True, send_messages=True,
                                             read_message_history=True,
                                             send_messages_in_threads=True)
+# 봇은 자기에게 없는 권한을 overwrite로 줄 수 없다. 여기서 허용하는 권한은 README 2절에 모두 있어야 한다.
+# 고정은 서버 권한 Pin Messages로 하므로 Manage Messages는 주지 않는다.
+_BOT_PERMS = discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                         read_message_history=True,
+                                         create_public_threads=True,
+                                         send_messages_in_threads=True)
 
 
 async def _unarchive(thread: Any) -> None:
@@ -321,10 +327,7 @@ class DiscordProjectOps:
         for uid in plan["allow_members"]:
             overwrites[discord.Object(id=uid, type=discord.Member)] = _MEMBER_PERMS
         # 봇 자신도 채널을 볼 수 있어야 킥오프·스레드를 만들 수 있다.
-        overwrites[discord.Object(id=client.user.id, type=discord.Member)] = (
-            discord.PermissionOverwrite(view_channel=True, send_messages=True,
-                                        manage_messages=True, create_public_threads=True,
-                                        send_messages_in_threads=True))
+        overwrites[discord.Object(id=client.user.id, type=discord.Member)] = _BOT_PERMS
         channel = await guild.create_text_channel(
             name, overwrites=overwrites, category=category, topic=marker, reason=_REASON)
         return channel.id

@@ -290,3 +290,29 @@ async def test_discord_adapter_logs_missing_operator_role(repo, settings, monkey
     await bot.create_project_channel(3, "x", channel_overwrites_plan([7], 9))
     assert seen["name"] == "x"
     assert len(logs) == 1 and "9" in logs[0] and "운영자" in logs[0]
+
+
+# README 권한 목록 이름. 코드가 overwrite로 허용하는 권한은 모두 여기 있어야 한다(봇은 자기에게
+# 없는 권한을 overwrite로 줄 수 없다).
+_README_NAMES = {
+    "view_channel": "View Channels", "read_messages": "View Channels",
+    "send_messages": "Send Messages",
+    "read_message_history": "Read Message History",
+    "send_messages_in_threads": "Send Messages in Threads",
+    "create_public_threads": "Create Public Threads", "manage_messages": "Manage Messages",
+}
+
+
+async def test_overwrites_only_grant_readme_permissions(repo, settings, monkeypatch):
+    from pathlib import Path
+
+    bot, seen, _, everyone, *_ = _adapter(repo, settings, monkeypatch)
+    await bot.create_project_channel(3, "x", channel_overwrites_plan([7], 9))
+    bot_ow = next(v for k, v in seen["overwrites"].items() if getattr(k, "id", None) == 4242)
+    assert bot_ow.manage_messages is None  # 핀은 Pin Messages 권한으로 충분하다
+    readme = (Path(__file__).parents[2] / "README.md").read_text(encoding="utf-8")
+    perms_section = readme.split("## 2.")[1].split("## 3.")[0]
+    for target, ow in seen["overwrites"].items():
+        allowed = [name for name, value in ow if value is True]
+        for name in allowed:
+            assert _README_NAMES[name] in perms_section, name

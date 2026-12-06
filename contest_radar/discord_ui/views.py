@@ -90,10 +90,13 @@ def _repo(interaction: discord.Interaction) -> Repo:
 
 async def _refresh_card_safely(interaction: discord.Interaction, message: _Editable | None,
                                contest_id: int) -> None:
-    """응답을 보낸 뒤 카드를 갱신한다. 실패해도 기록만 하고 예외를 올리지 않는다."""
+    """응답을 보낸 뒤 카드를 갱신한다. 실패해도 기록만 하고 예외를 올리지 않는다.
+    포럼 스레드는 며칠 지나면 자동 보관되고, 보관된 스레드의 메시지는 고칠 수 없어 먼저 푼다."""
+    from contest_radar.discord_ui.projects import _unarchive  # projects가 이 모듈을 쓴다
     if message is None:
         return
     try:
+        await _unarchive(getattr(interaction, "channel", None))
         await refresh_card(_repo(interaction), message, contest_id)
     except Exception as e:
         logger.exception("카드 갱신 실패: %s", contest_id)

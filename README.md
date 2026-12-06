@@ -13,10 +13,12 @@ IT 공모전·해커톤 공고를 여러 사이트에서 모아 디스코드 서
 
 봇 권한:
 
-- Manage Channels, Manage Roles, Manage Events, Create Events
+- View Channels, Manage Channels, Manage Roles, Manage Events, Create Events
 - Manage Threads, Create Public Threads, Send Messages, Send Messages in Threads
 - Embed Links, Read Message History, Pin Messages
-- Mention Everyone (알림 역할을 멘션하기 위해 필요)
+- Mention Everyone: 알림 역할(해커톤·보안 등)은 멘션 가능하게 만들어 이 권한 없이도 멘션되지만, `운영자` 역할은 멘션 불가로 만든다. 수집처 3회 연속 실패 알림이 `운영자`를 멘션하므로 이 권한이 필요하다.
+
+프로젝트 채널을 만들 때 봇은 채널 권한 덮어쓰기(overwrite)로 View Channels, Send Messages, Read Message History, Send Messages in Threads, Create Public Threads만 허용한다. 봇은 자기에게 없는 권한을 덮어쓰기로 줄 수 없으므로 이 권한들은 위 목록에 반드시 있어야 한다(Manage Messages는 쓰지 않는다. 고정은 Pin Messages로 한다).
 
 초대 URL은 Developer Portal의 OAuth2 > URL Generator에서 만든다. Scopes는 `bot`과 `applications.commands`를 고르고 위 권한을 체크한다.
 
