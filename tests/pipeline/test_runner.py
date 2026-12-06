@@ -190,3 +190,16 @@ async def test_contest_created_after_cutoff_is_ready(repo, settings, raw):
     assert not repo.is_first_run()
     r = await run_collection(repo, [FakeCollector([raw])], FakeClassifier(), settings, TODAY)
     assert r.new_posts == [1] and repo.get(1).status == "ready"
+
+
+async def test_cross_source_match_does_not_update(repo, settings, raw):
+    # 다른 수집처의 같은 공고는 값 표기가 달라 매번 바뀐 것처럼 보이므로 반영하지 않는다.
+    repo.kv_set("first_run_done", "1")
+    await run_collection(repo, [FakeCollector([raw])], FakeClassifier(), settings, TODAY)
+    repo.set_status(1, "posted")
+    mirror = replace(raw, source="wevity", source_url="https://wevity/1",
+                     deadline=date(2026, 12, 24), prize_text="1천만원")
+    r = await run_collection(repo, [FakeCollector([mirror], "wevity")], FakeClassifier(),
+                             settings, TODAY)
+    assert r.updated == [] and repo.get(1).deadline == raw.deadline
+    assert len(repo.recent_contests(1)) == 1

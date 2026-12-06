@@ -32,6 +32,10 @@ class RunResult:
 
 def _apply_update(repo: Repo, existing: Contest, raw: RawContest,
                   result: RunResult) -> None:
+    """같은 수집처의 공고일 때만 변경을 반영한다. 다른 수집처는 상금·날짜 표기가 달라
+    매 실행 값이 뒤집히고 변경 댓글이 쌓인다."""
+    if raw.source != existing.source:
+        return
     changes: dict[str, tuple[Any, Any]] = {}
     for name in _COMPARED_FIELDS:
         old, new = getattr(existing, name), getattr(raw, name)
