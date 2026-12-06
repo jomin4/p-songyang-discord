@@ -16,6 +16,7 @@ from contest_radar.pipeline.prefilter import prefilter
 
 FAILURE_ALERT_THRESHOLD = 3
 _COMPARED_FIELDS = ("deadline", "event_start", "prize_text")
+_POSTER_FIELDS = ("image_url", "popularity", "location")
 FIRST_RUN_CUTOFF_KEY = "first_run_cutoff"  # 첫 실행이 끝난 시각(KST ISO)
 
 
@@ -36,6 +37,10 @@ def _apply_update(repo: Repo, existing: Contest, raw: RawContest,
     매 실행 값이 뒤집히고 변경 댓글이 쌓인다."""
     if raw.source != existing.source:
         return
+    poster = {n: getattr(raw, n) for n in _POSTER_FIELDS
+              if getattr(raw, n) is not None and getattr(raw, n) != getattr(existing, n)}
+    if poster:  # 변경 댓글 대상이 아니므로 조용히 저장한다
+        repo.update_fields(existing.id, **poster)
     changes: dict[str, tuple[Any, Any]] = {}
     for name in _COMPARED_FIELDS:
         old, new = getattr(existing, name), getattr(raw, name)

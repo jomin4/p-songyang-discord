@@ -203,3 +203,14 @@ async def test_cross_source_match_does_not_update(repo, settings, raw):
                              settings, TODAY)
     assert r.updated == [] and repo.get(1).deadline == raw.deadline
     assert len(repo.recent_contests(1)) == 1
+
+
+async def test_same_source_update_fills_poster_fields_without_change_note(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    await run_collection(repo, [FakeCollector([raw])], FakeClassifier(), settings, TODAY)
+    repo.set_status(1, "posted")
+    r = await run_collection(
+        repo, [FakeCollector([replace(raw, image_url="https://example.com/p.png")])],
+        FakeClassifier(), settings, TODAY)
+    assert r.updated == []
+    assert repo.get(1).image_url == "https://example.com/p.png"

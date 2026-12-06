@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS contests (
     forum_thread_id INTEGER,
     card_message_id INTEGER,
     dedupe_key TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    image_url TEXT,
+    popularity TEXT,
+    location TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_contests_url ON contests(source_url);
 CREATE TABLE IF NOT EXISTS responses (
@@ -78,7 +81,9 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 """
 
 _DATE_COLS = {"deadline", "event_start", "event_end"}
-_UPDATABLE = _DATE_COLS | {"title", "organizer", "prize_text", "description", "category_hint"}
+_UPDATABLE = _DATE_COLS | {"title", "organizer", "prize_text", "description", "category_hint",
+                                 "image_url", "popularity", "location"}
+_POSTER_COLS = ("image_url", "popularity", "location")
 _PROJECT_JSON = {"member_ids", "event_ids", "dates"}
 _PROJECT_UPDATABLE = _PROJECT_JSON | {"channel_id", "result", "retrospective", "archived_at"}
 
@@ -125,6 +130,10 @@ class Repo:
     def init_schema(self) -> None:
         with self._conn:
             self._conn.executescript(SCHEMA)
+            have = {r["name"] for r in self._conn.execute("PRAGMA table_info(contests)")}
+            for col in _POSTER_COLS:
+                if col not in have:
+                    self._conn.execute(f"ALTER TABLE contests ADD COLUMN {col} TEXT")
 
     # --- contests ---
     def _contest(self, row: sqlite3.Row) -> Contest:
@@ -139,6 +148,8 @@ class Repo:
             status=row["status"], forum_thread_id=row["forum_thread_id"],
             card_message_id=row["card_message_id"], dedupe_key=row["dedupe_key"],
             created_at=datetime.fromisoformat(row["created_at"]),
+            image_url=row["image_url"], popularity=row["popularity"],
+            location=row["location"],
         )
 
     def insert_contest(self, raw: RawContest, dedupe_key: str) -> int:
@@ -146,10 +157,12 @@ class Repo:
             cur = self._conn.execute(
                 "INSERT INTO contests (source, source_url, title, organizer, region,"
                 " category_hint, deadline, event_start, event_end, prize_text, description,"
-                " dedupe_key, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " dedupe_key, created_at, image_url, popularity, location)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (raw.source, raw.source_url, raw.title, raw.organizer, raw.region,
                  raw.category_hint, _d(raw.deadline), _d(raw.event_start), _d(raw.event_end),
-                 raw.prize_text, raw.description, dedupe_key, _now()),
+                 raw.prize_text, raw.description, dedupe_key, _now(),
+                 raw.image_url, raw.popularity, raw.location),
             )
         return int(cur.lastrowid)
 

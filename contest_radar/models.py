@@ -57,6 +57,9 @@ class RawContest:
     event_end: date | None
     prize_text: str | None
     description: str
+    image_url: str | None = None
+    popularity: str | None = None
+    location: str | None = None
 
 
 class Classification(BaseModel):
@@ -102,6 +105,9 @@ class Contest:
     card_message_id: int | None
     dedupe_key: str
     created_at: datetime
+    image_url: str | None = None
+    popularity: str | None = None
+    location: str | None = None
 
 
 def effective_deadline(c: Contest) -> date | None:

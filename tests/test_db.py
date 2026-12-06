@@ -182,3 +182,40 @@ def test_mark_posted_sets_post_and_status_together(repo, raw):
     repo.mark_posted(cid, 11, 22)
     c = repo.get(cid)
     assert (c.forum_thread_id, c.card_message_id, c.status) == (11, 22, "posted")
+
+
+def test_insert_and_read_poster_fields(repo, raw):
+    cid = repo.insert_contest(
+        replace(raw, image_url="https://example.com/p.png", popularity="조회 1,234",
+                location="서울"), "k-poster")
+    c = repo.get(cid)
+    assert (c.image_url, c.popularity, c.location) == (
+        "https://example.com/p.png", "조회 1,234", "서울")
+
+
+def test_migrates_old_schema(tmp_path):
+    import sqlite3
+
+    from contest_radar.db import Repo
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+    CREATE TABLE contests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, source_url TEXT NOT NULL,
+        title TEXT NOT NULL, organizer TEXT, region TEXT NOT NULL, category_hint TEXT,
+        deadline TEXT, event_start TEXT, event_end TEXT, prize_text TEXT,
+        description TEXT NOT NULL, classification TEXT,
+        status TEXT NOT NULL DEFAULT 'pending_classification',
+        forum_thread_id INTEGER, card_message_id INTEGER, dedupe_key TEXT NOT NULL,
+        created_at TEXT NOT NULL);
+    INSERT INTO contests (source, source_url, title, region, description, dedupe_key, created_at)
+    VALUES ('s', 'https://x', 't', 'domestic', 'd', 'k', '2026-12-01T09:00:00.000000+09:00');
+    """)
+    conn.commit()
+    conn.close()
+    repo = Repo(path)
+    repo.init_schema()
+    repo.init_schema()
+    c = repo.get(1)
+    assert (c.image_url, c.popularity, c.location) == (None, None, None)
