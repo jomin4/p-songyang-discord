@@ -7,7 +7,7 @@ name = "contest-radar"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "discord.py>=2.4",
+    "discord.py>=2.6",  # ui.Label(모달 입력 라벨)
     "APScheduler>=3.11,<4",
     "httpx",
     "selectolax",
@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2",
     "PyYAML",
     "rapidfuzz",
+    "tzdata",  # ZoneInfo("Asia/Seoul")용, 시스템 tz 데이터가 없는 이미지 대비
 ]
 
 [project.optional-dependencies]

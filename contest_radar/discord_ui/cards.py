@@ -16,7 +16,11 @@ from contest_radar.models import (
     effective_deadline,
 )
 
-SOURCE_NAMES = {"dev_event": "Dev-Event", "devpost": "Devpost", "ctftime": "CTFtime"}
+SOURCE_NAMES = {
+    "dev_event": "Dev-Event", "devpost": "Devpost", "ctftime": "CTFtime",
+    "linkareer": "링커리어", "wevity": "위비티", "thinkgood": "씽굿",
+    "contestkorea": "콘테스트코리아", "itchio": "itch.io", "mlh": "MLH",
+}
 FORMAT_LABELS = {"online": "온라인", "offline": "오프라인", "hybrid": "온·오프라인"}
 EMBED_TOTAL = 6000
 MSG_LIMIT = 2000

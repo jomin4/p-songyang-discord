@@ -99,3 +99,15 @@ def test_deadline_fallback_consistent_in_title_and_backlog(contest):
     assert thread_title(c).startswith("[D-")
     msgs = build_backlog_message([c], date(2026, 12, 5), 7)
     assert f"`#{c.id}`" in msgs[0] and "마감 D-" in msgs[0]
+
+
+def test_source_names_cover_all_collectors(contest):
+    from contest_radar.discord_ui.cards import SOURCE_NAMES
+
+    assert SOURCE_NAMES == {
+        "dev_event": "Dev-Event", "devpost": "Devpost", "ctftime": "CTFtime",
+        "linkareer": "링커리어", "wevity": "위비티", "thinkgood": "씽굿",
+        "contestkorea": "콘테스트코리아", "itchio": "itch.io", "mlh": "MLH",
+    }
+    e = build_contest_embed(replace(contest, source="wevity"), [], date(2026, 12, 5))
+    assert e.author.name == "위비티 · 국내"

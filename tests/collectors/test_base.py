@@ -110,12 +110,15 @@ async def test_robots_failures_and_5xx_not_cached_but_404_is(respx_mock):
     fail = respx_mock.get("https://f.test/robots.txt").mock(side_effect=httpx.ConnectError("x"))
     srv = respx_mock.get("https://s.test/robots.txt").respond(503)
     nf = respx_mock.get("https://n.test/robots.txt").respond(404)
+    respx_mock.get("https://l.test/a").respond(text="ok")
+    limited = respx_mock.get("https://l.test/robots.txt").respond(429)  # 5xx처럼 캐시하지 않는다
     th, _, _ = _fake_throttle(0)
     async with httpx.AsyncClient() as c:
-        for host in "fsn":
+        for host in "fsnl":
             await base.polite_get(c, f"https://{host}.test/a", throttle=th)
             await base.polite_get(c, f"https://{host}.test/a", throttle=th)
     assert fail.call_count == 2 and srv.call_count == 2 and nf.call_count == 1
+    assert limited.call_count == 2
 
 
 @pytest.mark.real_robots

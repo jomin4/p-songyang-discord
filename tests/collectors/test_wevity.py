@@ -11,13 +11,22 @@ TODAY = date(2026, 12, 5)
 LIST_RE = r"^https://www\.wevity\.com/\?c=find&s=1&gub=1&cidx=20(&gp=\d+)?$"
 
 
-def _routes(respx_mock, *, detail_589_status: int = 200):
+def _routes(respx_mock, *, detail_589_status: int = 200, garbage: dict[str, str] | None = None):
+    """garbage에 준 상세 페이지는 그 HTML로 응답한다(respx는 먼저 등록한 경로가 이기므로
+    나중에 덮어 등록하면 안 된다)."""
+    garbage = garbage or {}
     lst = respx_mock.get(url__regex=LIST_RE).respond(text=fixture_text("wevity_list.html"))
     d682 = respx_mock.get(detail_url("112682")).respond(text=fixture_text("wevity_detail_112682.html"))
-    d589 = respx_mock.get(detail_url("112589")).respond(
-        status_code=detail_589_status, text=fixture_text("wevity_detail_112589.html")
-    )
-    d601 = respx_mock.get(detail_url("112601")).respond(status_code=404)
+    if "112589" in garbage:
+        d589 = respx_mock.get(detail_url("112589")).respond(text=garbage["112589"])
+    else:
+        d589 = respx_mock.get(detail_url("112589")).respond(
+            status_code=detail_589_status, text=fixture_text("wevity_detail_112589.html")
+        )
+    if "112601" in garbage:
+        d601 = respx_mock.get(detail_url("112601")).respond(text=garbage["112601"])
+    else:
+        d601 = respx_mock.get(detail_url("112601")).respond(status_code=404)
     return lst, d682, d589, d601
 
 
@@ -58,15 +67,19 @@ async def test_detail_failure_falls_back_to_list_dday(respx_mock):
     assert esg.organizer == "사립학교교직원연금공단"
 
 
+GARBAGE = "<html><body>처럼 깨진 마크업<ul class='cd-info-list'><li><span class='tit'>접수기간</span>알 수 없음</li>"
+
+
 async def test_garbage_detail_html_falls_back_to_list(respx_mock):
-    _routes(respx_mock)
-    respx_mock.get(detail_url("112601")).respond(text="<html><body>처럼 깨진 마크업<ul class='cd-info-list'><li><span class='tit'>접수기간</span>알 수 없음</li>")
-    respx_mock.get(detail_url("112589")).respond(text="")
+    _, _, d589, d601 = _routes(respx_mock, garbage={"112601": GARBAGE, "112589": ""})
     async with make_client() as c:
         items = await WevityCollector().fetch(c, TODAY)
+    assert d601.called and d589.called
+    assert d601.calls.last.response.text == GARBAGE  # 깨진 HTML이 실제로 전달됐다
+    assert d589.calls.last.response.text == ""
     esg = next(i for i in items if "사학연금" in i.title)
     assert esg.deadline == date(2026, 12, 9)
-    assert len(items) == 3
+    assert len(items) == 3 and all(i.deadline is not None for i in items)
 
 
 async def test_detail_parse_exception_does_not_fail_run(respx_mock, monkeypatch):

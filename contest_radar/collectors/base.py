@@ -119,7 +119,7 @@ async def _robots_for(
     except httpx.HTTPError:
         log.warning("robots.txt 가져오기 실패, 이번만 허용으로 처리: %s", host)
         return _RobotsEntry(None, 0.0, 0.0)
-    if resp.status_code >= 500:
+    if resp.status_code >= 500 or resp.status_code == 429:  # 일시 오류는 캐시하지 않는다
         log.warning("robots.txt %s 응답, 이번만 허용으로 처리: %s", resp.status_code, host)
         return _RobotsEntry(None, 0.0, 0.0)
     parser: RobotFileParser | None = None
