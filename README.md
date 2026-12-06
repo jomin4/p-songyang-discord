@@ -41,7 +41,7 @@ docker compose logs -f radar
 
 Docker 없이 실행: `pip install .` 후 `python -m contest_radar`. Python 3.12가 필요하다.
 
-환경 변수: `RADAR_ENV_FILE`(기본 `.env`), `RADAR_CONFIG`(기본 `config.yaml`), `DB_PATH`(기본 `data/radar.db`).
+환경 변수: `RADAR_ENV_FILE`(기본 `.env`), `RADAR_CONFIG`(기본 `config.yaml`), `DB_PATH`(기본 `data/radar.db`). `DISCORD_TOKEN`, `ANTHROPIC_API_KEY`, `GUILD_ID`, `DB_PATH`는 env 파일에서 먼저 읽고, 파일이 없거나 값이 비어 있으면 프로세스 환경 변수에서 읽는다(컨테이너는 compose의 `env_file`로 주입된다).
 
 ## 5. 슬래시 명령
 

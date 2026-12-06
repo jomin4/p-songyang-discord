@@ -134,6 +134,10 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         self.scheduler = AsyncIOScheduler(timezone=KST)
         self.run_lock = asyncio.Lock()
 
+    async def on_ready(self) -> None:
+        # 재연결 때 다시 불릴 수 있다. 로그만 남기고 초기화 작업은 setup_hook에서 한다.
+        logger.info("Logged in as %s (%s)", self.user, self.user.id if self.user else "?")
+
     async def setup_hook(self) -> None:
         self.add_dynamic_items(ContestButton)
         guild = discord.Object(id=self.settings.guild_id)

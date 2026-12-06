@@ -22,7 +22,7 @@
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl git sqlite3
+sudo apt-get install -y ca-certificates curl git
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker $USER   # 다시 로그인해야 적용된다
 docker compose version          # compose 플러그인 확인
@@ -39,7 +39,7 @@ chmod 600 .env
 mkdir -p data
 ```
 
-`.env`는 저장소에 올리지 않고 이미지에도 들어가지 않는다(`.dockerignore`). `config.yaml`을 고치면 컨테이너를 다시 시작해야 반영된다.
+`.env`는 저장소에 올리지 않고 이미지에도 들어가지 않는다(`.dockerignore`). 값은 compose의 `env_file`이 컨테이너 환경 변수로 넣고, 앱은 파일이 없으면 환경 변수에서 읽는다. `config.yaml`을 고치면 컨테이너를 다시 시작해야 반영된다.
 
 ## 5. 실행
 
@@ -57,20 +57,33 @@ git pull && docker compose up -d --build
 
 ## 7. 백업 (같은 VM의 로컬 디렉터리, 7일 보관)
 
-DB는 WAL 모드일 수 있어 파일만 복사하면 일관되지 않을 수 있다. 호스트에서 `sqlite3`의 `.backup`을 쓰면 실행 중에도 일관된 사본이 만들어진다(3단계에서 `sqlite3`를 설치했다).
+컨테이너가 root로 돌아 `data/radar.db`와 `-wal`/`-shm` 파일이 root 소유다. 호스트의 일반 사용자 `sqlite3`로는 WAL DB를 읽다가 `-shm` 쓰기에 실패할 수 있으므로, **컨테이너 안에서** 파이썬 표준 라이브러리의 SQLite 백업 API로 만든다. 사본은 마운트된 `data/backups/`에 생겨 호스트에서도 보인다(root 소유).
+
+`deploy/backup.sh`가 백업, 무결성 검사, 7일 지난 파일 삭제를 한다. 실행 중에도 일관된 사본이 만들어진다.
 
 ```bash
-mkdir -p ~/backups
+chmod +x ~/contest-radar/deploy/backup.sh
+~/contest-radar/deploy/backup.sh      # 처음 한 번 직접 실행해 "integrity: ok"가 나오는지 확인
+ls -l ~/contest-radar/data/backups/
 crontab -e
 ```
 
 ```cron
-# 매일 04:00 백업, 7일이 지난 파일 삭제
-0 4 * * * sqlite3 /home/ubuntu/contest-radar/data/radar.db ".backup '/home/ubuntu/backups/radar-$(date +\%F).db'" && find /home/ubuntu/backups -name 'radar-*.db' -mtime +7 -delete
+# 매일 04:00 백업, 결과는 로그 파일에 남긴다
+0 4 * * * /home/ubuntu/contest-radar/deploy/backup.sh >> /home/ubuntu/backup.log 2>&1
 ```
 
-복원: `docker compose down`, 백업 파일을 `data/radar.db`로 복사, `docker compose up -d`.
-백업은 같은 VM의 같은 부트 볼륨에 있으므로 VM이 사라지면 함께 사라진다. 추가 볼륨이나 오브젝트 스토리지는 쓰지 않기로 했으니, 중요하면 가끔 `scp`로 내 PC에 받아 둔다.
+복원:
+
+```bash
+cd ~/contest-radar
+docker compose down
+sudo rm -f data/radar.db-wal data/radar.db-shm      # 남은 WAL/SHM이 있으면 복원본과 섞인다
+sudo cp data/backups/radar-<날짜>.db data/radar.db
+docker compose up -d
+```
+
+백업은 같은 VM의 같은 부트 볼륨에 있으므로 VM이 사라지면 함께 사라진다. 추가 볼륨이나 오브젝트 스토리지는 쓰지 않기로 했으니, 중요하면 가끔 `sudo scp` 등으로 내 PC에 받아 둔다.
 
 ## 8. 무료 계정 회수 방지 메모
 
