@@ -4,7 +4,7 @@ import pytest
 from conftest import fixture_text
 
 from contest_radar.collectors import wevity
-from contest_radar.collectors.base import REGISTRY, make_client
+from contest_radar.collectors.base import REGISTRY, RobotsDisallowed, make_client
 from contest_radar.collectors.wevity import WevityCollector, detail_url
 
 TODAY = date(2026, 12, 5)
@@ -56,6 +56,46 @@ async def test_detail_failure_falls_back_to_list_dday(respx_mock):
     esg = next(i for i in items if "사학연금" in i.title)
     assert esg.deadline == date(2026, 12, 9)  # 목록의 D-4
     assert esg.organizer == "사립학교교직원연금공단"
+
+
+async def test_garbage_detail_html_falls_back_to_list(respx_mock):
+    _routes(respx_mock)
+    respx_mock.get(detail_url("112601")).respond(text="<html><body>처럼 깨진 마크업<ul class='cd-info-list'><li><span class='tit'>접수기간</span>알 수 없음</li>")
+    respx_mock.get(detail_url("112589")).respond(text="")
+    async with make_client() as c:
+        items = await WevityCollector().fetch(c, TODAY)
+    esg = next(i for i in items if "사학연금" in i.title)
+    assert esg.deadline == date(2026, 12, 9)
+    assert len(items) == 3
+
+
+async def test_detail_parse_exception_does_not_fail_run(respx_mock, monkeypatch):
+    _routes(respx_mock)
+
+    def boom(html, today):
+        raise ValueError("odd period")
+
+    monkeypatch.setattr(wevity, "_parse_detail", boom)
+    async with make_client() as c:
+        items = await WevityCollector().fetch(c, TODAY)
+    assert len(items) == 3 and all(i.deadline is not None for i in items)
+
+
+async def test_detail_robots_disallowed_falls_back(respx_mock, monkeypatch):
+    _routes(respx_mock)
+    real = wevity.polite_get
+
+    async def fake(client, url, **kw):
+        if "gbn=viewok" in url:
+            raise RobotsDisallowed(url)
+        return await real(client, url, **kw)
+
+    monkeypatch.setattr(wevity, "polite_get", fake)
+    async with make_client() as c:
+        items = await WevityCollector().fetch(c, TODAY)
+    assert len(items) == 3
+    esg = next(i for i in items if "사학연금" in i.title)
+    assert esg.deadline == date(2026, 12, 9)
 
 
 async def test_detail_requests_are_capped(respx_mock, monkeypatch):

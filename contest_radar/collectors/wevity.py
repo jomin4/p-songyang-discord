@@ -137,7 +137,7 @@ class WevityCollector:
                     r = await polite_get(client, detail_url(it.ix))
                     r.raise_for_status()
                     detail = _parse_detail(r.text, today)
-                except httpx.HTTPError:
+                except Exception:  # HTTP 오류, robots 차단, 마크업 변경 모두 목록 정보로 대체한다
                     log.warning("wevity: 상세 페이지 실패, 목록 정보만 사용: %s", it.ix, exc_info=True)
             try:
                 items.append(_build(it, detail, today))
