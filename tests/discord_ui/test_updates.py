@@ -77,7 +77,7 @@ async def test_one_failure_does_not_stop_others(fake_bot, repo, posted_id, confi
     _make_confirmed(repo, confirmed_id)
     fake_bot.fail_once.add("post_thread_note")
     await apply_updates(fake_bot, [(posted_id, DEADLINE), (confirmed_id, DEADLINE)])
-    assert any("변경 반영 실패" in m for m in fake_bot.logs)
+    assert any("변경 댓글 실패" in m for m in fake_bot.logs)
     assert fake_bot.thread_messages[confirmed_id][-1].content == "마감 연장 12.17 → 12.24"
 
 
@@ -116,3 +116,68 @@ async def test_run_usage_report_sums_last_seven_days(fake_bot, repo):
     assert fake_bot.sent["봇-로그"] == ["지난 7일 LLM 사용량: 입력 150 / 출력 15 토큰"]
     await run_usage_report(fake_bot, datetime.now(KST) + timedelta(days=8))
     assert fake_bot.sent["봇-로그"][-1] == "지난 7일 LLM 사용량: 입력 0 / 출력 0 토큰"
+
+
+async def test_rename_failure_still_posts_note_and_moves_event(fake_bot, repo, confirmed_id):
+    _make_confirmed(repo, confirmed_id)
+    repo.update_fields(confirmed_id, deadline=date(2026, 12, 24))
+    fake_bot.fail_once.add("rename_thread")
+    await apply_updates(fake_bot, [(confirmed_id, DEADLINE)])
+    assert any("제목 수정 실패" in m for m in fake_bot.logs)
+    assert fake_bot.cards  # 카드 수정은 계속된다
+    assert fake_bot.thread_messages[confirmed_id][-1].content == "마감 연장 12.17 → 12.24"
+    assert fake_bot.edited_events[-1].start.date() == date(2026, 12, 24)
+
+
+async def test_card_failure_does_not_block_event_move(fake_bot, repo, confirmed_id):
+    _make_confirmed(repo, confirmed_id)
+    fake_bot.fail_once.add("edit_card")
+    await apply_updates(fake_bot, [(confirmed_id, DEADLINE)])
+    assert fake_bot.thread_messages[confirmed_id] and fake_bot.edited_events
+
+
+async def test_unchanged_title_skips_rename(fake_bot, repo, posted_id):
+    repo.set_post(posted_id, 500, 501)
+    await apply_updates(fake_bot, [(posted_id, {"prize_text": ("a", "b")})])
+    assert fake_bot.renamed_threads == [] and fake_bot.cards
+    repo.update_fields(posted_id, deadline=date(2026, 12, 24))
+    await apply_updates(fake_bot, [(posted_id, DEADLINE)])  # 마감이 바뀌면 제목도 바뀐다
+    assert len(fake_bot.renamed_threads) == 1
+
+
+async def test_alert_select_forbidden_replies_in_korean():
+    from types import SimpleNamespace
+
+    import discord
+
+    from contest_radar.db import Repo
+    from contest_radar.discord_ui.setup_cmd import ALERT_FAILED, _AlertSelect
+
+    repo = Repo(":memory:")
+    repo.init_schema()
+    repo.kv_set("role:보안", "11")
+    role = SimpleNamespace(id=11)
+
+    class Member(discord.Member):
+        roles = []  # type: ignore[assignment]
+        id = 5  # type: ignore[assignment]
+
+        def __init__(self) -> None:
+            pass
+
+        async def add_roles(self, *a, **k):
+            raise discord.Forbidden(SimpleNamespace(status=403, reason="x"), "no")
+
+    member = Member()
+    sel = _AlertSelect(repo, member)
+    sel._values = ["보안"]
+    sent = {}
+
+    async def edit_message(**kw):
+        sent.update(kw)
+
+    inter = SimpleNamespace(
+        user=member, guild=SimpleNamespace(get_role=lambda rid: role),
+        response=SimpleNamespace(edit_message=edit_message))
+    await sel.callback(inter)
+    assert sent["content"] == ALERT_FAILED == "역할을 바꿀 수 없어요. 운영자에게 알려 주세요."

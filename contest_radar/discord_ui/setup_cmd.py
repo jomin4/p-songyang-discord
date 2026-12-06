@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Literal
 
@@ -180,6 +181,8 @@ async def run_setup(guild: discord.Guild, repo: Repo) -> list[SetupAction]:
     return plan
 
 
+logger = logging.getLogger(__name__)
+ALERT_FAILED = "역할을 바꿀 수 없어요. 운영자에게 알려 주세요."
 ALERT_ROLES: tuple[str, ...] = tuple(TAG_ROLE.values())  # 해커톤, 보안, 게임, 웹앱, AI
 
 
@@ -220,10 +223,15 @@ class _AlertSelect(discord.ui.Select):
                     out.append(role)
             return out
 
-        if add:
-            await member.add_roles(*roles_of(add), reason=_ALERT_REASON)
-        if remove:
-            await member.remove_roles(*roles_of(remove), reason=_ALERT_REASON)
+        try:
+            if add:
+                await member.add_roles(*roles_of(add), reason=_ALERT_REASON)
+            if remove:
+                await member.remove_roles(*roles_of(remove), reason=_ALERT_REASON)
+        except (discord.Forbidden, discord.HTTPException):
+            logger.exception("알림 역할 변경 실패: user=%s", member.id)
+            await interaction.response.edit_message(content=ALERT_FAILED, view=None)
+            return
         chosen = ", ".join(n for n in ALERT_ROLES if n in set(self.values)) or "없음"
         await interaction.response.edit_message(content=f"알림 설정을 저장했어요: {chosen}",
                                                 view=None)

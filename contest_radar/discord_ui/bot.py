@@ -33,7 +33,7 @@ from contest_radar.discord_ui.project_cmds import (
     make_project_group,
     make_team_group,
 )
-from contest_radar.discord_ui.projects import DiscordProjectOps
+from contest_radar.discord_ui.projects import DiscordProjectOps, _unarchive
 from contest_radar.discord_ui.setup_cmd import (
     FORUM_NAME,
     OPERATOR_ROLE,
@@ -234,6 +234,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             logger.warning("카드 스레드 없음: %s", contest_id)
             return
         thread = await self._messageable(c.forum_thread_id)
+        await _unarchive(thread)
         await thread.send(truncate(text, MSG_LIMIT), allowed_mentions=_NO_MENTIONS)
 
     async def publish_manually(self, contest_id: int) -> None:

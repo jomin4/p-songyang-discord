@@ -273,6 +273,12 @@ _MEMBER_PERMS = discord.PermissionOverwrite(view_channel=True, send_messages=Tru
                                             send_messages_in_threads=True)
 
 
+async def _unarchive(thread: Any) -> None:
+    """보관된 스레드는 수정·댓글이 막히므로 먼저 푼다."""
+    if getattr(thread, "archived", False):
+        await thread.edit(archived=False)
+
+
 class DiscordProjectOps:
     """`ProjectHost`의 디스코드 구현. `RadarBot`이 상속한다(self는 commands.Bot)."""
 
@@ -361,6 +367,7 @@ class DiscordProjectOps:
     async def edit_card(self, thread_id: int, message_id: int, *, embed: discord.Embed,
                         view: discord.ui.View) -> None:
         thread = await self._messageable(thread_id)
+        await _unarchive(thread)
         try:
             await thread.get_partial_message(message_id).edit(embed=embed, view=view,
                                                               allowed_mentions=_NO_MENTIONS)
@@ -370,6 +377,7 @@ class DiscordProjectOps:
     # --- 공고 변경 반영(jobs.apply_updates) ---
     async def rename_thread(self, thread_id: int, name: str) -> None:
         thread = await self._messageable(thread_id)
+        await _unarchive(thread)
         await thread.edit(name=name)
 
     async def edit_event(self, event_id: int, spec: EventSpec) -> None:

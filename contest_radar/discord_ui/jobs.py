@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -106,15 +107,28 @@ def _now() -> datetime:
     return datetime.now(KST)
 
 
-async def _update_card(bot: Any, c: Contest, project_channel_id: int | None) -> None:
+async def _update_card(bot: Any, c: Contest, project_channel_id: int | None,
+                       changes: dict[str, tuple]) -> None:
+    """스레드 제목과 카드 수정. 꾸미기 단계라 서로, 그리고 이후 단계와 독립적으로 실패를 삼킨다."""
     from contest_radar.discord_ui.views import contest_view  # views가 projects를 쓴다
     if c.forum_thread_id is None or c.card_message_id is None:
         return
-    await bot.rename_thread(c.forum_thread_id, thread_title(c))
+    old = replace(c, deadline=changes["deadline"][0]) if "deadline" in changes else c
+    title = thread_title(c)
+    if title != thread_title(old):
+        try:
+            await bot.rename_thread(c.forum_thread_id, title)
+        except Exception as e:
+            logger.exception("스레드 제목 수정 실패: %s", c.id)
+            await bot.log(f"공고 #{c.id} 스레드 제목 수정 실패: {e!r}")
     embed = build_contest_embed(c, bot.repo.responses(c.id), today_kst(),
                                 project_channel_id=project_channel_id)
-    await bot.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
-                        view=contest_view(c.id, locked=c.status != "posted"))
+    try:
+        await bot.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
+                            view=contest_view(c.id, locked=c.status != "posted"))
+    except Exception as e:
+        logger.exception("카드 수정 실패: %s", c.id)
+        await bot.log(f"공고 #{c.id} 카드 수정 실패: {e!r}")
 
 
 async def _move_events(bot: Any, c: Contest, changes: dict[str, tuple]) -> None:
@@ -164,8 +178,12 @@ async def apply_updates(bot: Any, updated: list[tuple[int, dict[str, tuple]]]) -
             if c.status not in _CARD_STATUSES:
                 continue
             p = bot.repo.get_project(cid)
-            await _update_card(bot, c, p.channel_id if p else None)
-            await bot.post_thread_note(cid, build_change_note(changes))
+            await _update_card(bot, c, p.channel_id if p else None, changes)
+            try:
+                await bot.post_thread_note(cid, build_change_note(changes))
+            except Exception as e:  # 댓글이 막혀도 이벤트 이동은 계속한다
+                logger.exception("변경 댓글 실패: %s", cid)
+                await bot.log(f"공고 #{cid} 변경 댓글 실패: {e!r}")
             if c.status == "confirmed" and any(k in changes for k in _DATE_KEYS):
                 await _move_events(bot, c, changes)
         except Exception as e:
