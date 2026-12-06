@@ -85,3 +85,26 @@ async def test_http_error_raises(respx_mock, settings):
 
 def test_registered(settings):
     assert isinstance(REGISTRY["ctftime"](settings), CtftimeCollector)
+
+
+async def test_poster_fields(respx_mock, settings):
+    items, _ = await _fetch(respx_mock, fixture_json("ctftime.json"), settings)
+    nite = items[0]
+    assert nite.image_url == "https://ctftime.org/media/events/nitectf_logo.png"  # 이중 슬래시 정리
+    assert nite.popularity == "177팀"
+    assert nite.location == "온라인"
+
+
+async def test_ctftime_empty_logo_is_none(respx_mock, settings):
+    data = fixture_json("ctftime.json")[:1]
+    data[0]["logo"] = ""
+    items, _ = await _fetch(respx_mock, data, settings)
+    assert items[0].image_url is None
+
+
+async def test_ctftime_onsite_location(respx_mock, settings):
+    data = fixture_json("ctftime.json")[:1]
+    data[0]["onsite"] = True
+    data[0]["location"] = "France, Gennevilliers"
+    items, _ = await _fetch(respx_mock, data, settings)
+    assert items[0].location == "오프라인 · France, Gennevilliers"

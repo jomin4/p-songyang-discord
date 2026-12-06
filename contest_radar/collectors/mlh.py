@@ -52,6 +52,7 @@ def _build(ev: dict) -> RawContest:
         event_end=_kst_date(ev.get("endsAt")),
         prize_text=None,
         description=" ".join(p for p in parts if p),
+        location=" · ".join(p.strip() for p in (ev.get("formatLabel"), ev.get("location")) if p and p.strip())[:30] or None,
     )
 
 

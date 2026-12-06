@@ -78,3 +78,13 @@ async def test_malformed_item_is_skipped_with_warning(respx_mock, monkeypatch, c
 def test_registered():
     import contest_radar.collectors.dev_event  # noqa: F401
     assert "dev_event" in REGISTRY
+
+
+async def test_location_from_category_tags(respx_mock):
+    items = await _fetch(respx_mock, fixture_text("dev_event_readme.md"))
+    locs = [i.location for i in items]
+    assert "온라인" in locs
+    assert "오프라인 · 서울 용산구" in locs
+    assert "오프라인 · 부산" in locs  # 온라인과 오프라인이 같이 있으면 오프라인 장소를 쓴다
+    assert all(i.image_url is None and i.popularity is None for i in items)
+    assert all(l is None or len(l) <= 30 for l in locs)

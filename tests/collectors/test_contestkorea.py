@@ -58,3 +58,16 @@ async def test_requests_it_science_category_page_by_page(respx_mock, monkeypatch
 def test_registered():
     import contest_radar.collectors.contestkorea  # noqa: F401
     assert "contestkorea" in REGISTRY
+
+
+async def test_popularity_is_none_when_no_likes(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    assert all(i.popularity is None and i.image_url is None and i.location is None for i in items)
+
+
+def test_popularity_from_icon_like():
+    html = fixture_text("contestkorea_list.html").replace(
+        '"cursor:pointer">0</span>', '"cursor:pointer">1,234</span>', 1
+    )
+    first = contestkorea.parse_list(html, TODAY)[0]
+    assert first.popularity == "관심 1,234"

@@ -92,3 +92,39 @@ def test_parse_submission_end(text, expected):
 
 def test_registered():
     assert "devpost" in REGISTRY
+
+
+async def test_poster_fields_first_item(respx_mock):
+    respx_mock.get(url__startswith="https://devpost.com/api/hackathons").respond(
+        json=fixture_json("devpost.json")
+    )
+    async with make_client() as c:
+        first = (await DevpostCollector().fetch(c, TODAY))[0]
+    assert first.image_url == (
+        "https://d112y698adiu2z.cloudfront.net/photos/production/challenge_thumbnails/"
+        "005/624/479/datas/medium_square.png"
+    )
+    assert first.popularity == "7,618명 등록"
+    assert first.location == "Online"
+
+
+async def test_devpost_protocol_relative_thumbnail_gets_https(respx_mock):
+    data = fixture_json("devpost.json")
+    for h in data["hackathons"]:
+        h["thumbnail_url"] = "//cdn.example.com/a.png"
+    respx_mock.get(url__startswith="https://devpost.com/api/hackathons").respond(json=data)
+    async with make_client() as c:
+        items = await DevpostCollector().fetch(c, TODAY)
+    assert all(i.image_url == "https://cdn.example.com/a.png" for i in items)
+
+
+async def test_devpost_missing_poster_fields_are_none(respx_mock):
+    data = fixture_json("devpost.json")
+    for h in data["hackathons"]:
+        h["thumbnail_url"] = None
+        h["registrations_count"] = None
+        h["displayed_location"] = None
+    respx_mock.get(url__startswith="https://devpost.com/api/hackathons").respond(json=data)
+    async with make_client() as c:
+        items = await DevpostCollector().fetch(c, TODAY)
+    assert items and all(i.image_url is None and i.popularity is None and i.location is None for i in items)

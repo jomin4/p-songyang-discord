@@ -9,7 +9,7 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from selectolax.lexbor import LexborNode as Node
 
-from contest_radar.collectors.base import REGISTRY, html_text, polite_get
+from contest_radar.collectors.base import REGISTRY, count_text, html_text, https_url, polite_get
 from contest_radar.core.dates import parse_kr_range
 from contest_radar.models import RawContest
 
@@ -41,6 +41,7 @@ class _ListItem:
     organizer: str | None
     category: str | None
     dday: int | None  # 마감까지 남은 일수(목록의 D-N)
+    views: str | None = None  # 목록의 조회수 문구
 
 
 def _text(node: Node | None) -> str:
@@ -68,6 +69,7 @@ def parse_list(html: str) -> list[_ListItem]:
                 organizer=_text(li.css_first("div.organ")) or None,
                 category=sub or None,
                 dday=int(d.group(1)) if d else None,
+                views=count_text(_text(li.css_first("div.read")), "조회 {n}"),
             )
         )
     return items
@@ -86,7 +88,9 @@ def _parse_detail(html: str, today: date) -> dict:
         info[key] = re.sub(r"\s*D[-+]\d+$", "", value) if key == "접수기간" else value
     _, deadline = parse_kr_range(info.get("접수기간", ""), today)
     prizes = [f"{k} {info[k]}" for k in ("총 상금", "1등 상금") if info.get(k)]
+    thumb = tree.css_first("div.cd-area .thumb img")
     return {
+        "image_url": https_url(thumb.attributes.get("src") if thumb else None, BASE),
         "deadline": deadline,
         "organizer": info.get("주최/주관") or None,
         "prize_text": ", ".join(prizes) or None,
@@ -113,6 +117,8 @@ def _build(item: _ListItem, detail: dict | None, today: date) -> RawContest:
         description=f"{item.title} {item.category or ''} {detail.get('body', '')}"[
             :DESCRIPTION_LIMIT
         ].strip(),
+        image_url=detail.get("image_url"),
+        popularity=item.views,
     )
 
 

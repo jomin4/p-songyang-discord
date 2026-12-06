@@ -9,7 +9,7 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from selectolax.lexbor import LexborNode as Node
 
-from contest_radar.collectors.base import REGISTRY, html_text, polite_get
+from contest_radar.collectors.base import REGISTRY, count_text, html_text, polite_get
 from contest_radar.core.dates import parse_any_date
 from contest_radar.models import RawContest
 
@@ -62,6 +62,7 @@ def _build(li: Node, today: date) -> RawContest | None:
         event_end=None,
         prize_text=None,
         description=f"{title} {category or ''} {organizer}".strip(),
+        popularity=count_text(_text(li.css_first("span.icon_like")), "관심 {n}"),
     )
 
 

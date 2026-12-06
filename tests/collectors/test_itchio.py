@@ -58,3 +58,21 @@ def test_parse_duration():
 def test_registered():
     import contest_radar.collectors.itchio  # noqa: F401
     assert "itchio" in REGISTRY
+
+
+async def test_poster_fields(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    assert items[0].image_url == "https://img.itch.zone/aW1nLzMxNjk4OTMyLmdpZg==/315x250%23c/esbmW8.gif"
+    assert items[0].popularity == "4,642명 참가"
+    assert items[0].location == "온라인"
+    assert items[1].popularity == "2,213명 참가"
+
+
+def test_itchio_without_srcset_uses_src():
+    from contest_radar.collectors.itchio import parse_jams
+
+    html = fixture_text("itchio_jams.html")
+    html = html.replace(' srcset="https://img.itch.zone/aW1nLzMxNjk4OTMyLmdpZg==/110x87%23c/BfAflG.gif 1x, '
+                        'https://img.itch.zone/aW1nLzMxNjk4OTMyLmdpZg==/315x250%23c/esbmW8.gif 2x"', "")
+    first = parse_jams(html)[0]
+    assert first.image_url == "https://img.itch.zone/aW1nLzMxNjk4OTMyLmdpZg==/110x87%23c/BfAflG.gif"

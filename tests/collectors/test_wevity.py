@@ -120,3 +120,21 @@ async def test_detail_requests_are_capped(respx_mock, monkeypatch):
 def test_registered():
     import contest_radar.collectors.wevity  # noqa: F401
     assert "wevity" in REGISTRY
+
+
+async def test_poster_fields_from_detail_and_list(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    by_title = {i.title.strip(): i for i in items}
+    new_take = next(i for t, i in by_title.items() if t.startswith("뉴테이크"))
+    assert new_take.image_url == "https://www.wevity.com/upload/contest/20261126143746_93a6f375.jpg"
+    assert new_take.popularity == "조회 46,599"
+    assert new_take.location is None
+    venture = next(i for t, i in by_title.items() if t.startswith("한국벤처투자"))
+    assert venture.image_url == "https://www.wevity.com/upload/contest/20261202150740_e338f6c5.jpg"
+    assert venture.popularity == "조회 8,200"
+
+
+async def test_wevity_list_only_item_has_no_image(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    list_only = next(i for i in items if i.source_url == detail_url("112601"))
+    assert list_only.image_url is None and list_only.popularity is not None

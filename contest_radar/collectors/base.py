@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -160,3 +160,28 @@ async def polite_post(
 ) -> httpx.Response:
     """polite_get과 같은 robots.txt·간격 규칙을 지키는 POST(GraphQL, JSON API용)."""
     return await _polite_request(client, "POST", url, throttle, **kw)
+
+
+def https_url(url: str | None, base: str | None = None) -> str | None:
+    """이미지 주소를 절대 https URL로 정리한다. 못 만들면 None."""
+    url = (url or "").strip()
+    if not url:
+        return None
+    if url.startswith("//"):
+        url = "https:" + url
+    elif base and not url.startswith(("http://", "https://")):
+        url = urljoin(base, url)
+    if not url.startswith("https://"):
+        return None
+    scheme, rest = url.split("://", 1)
+    host, sep, path = rest.partition("/")
+    return f"{scheme}://{host}{sep}{re.sub(r'/{2,}', '/', path.lstrip('/'))}"
+
+
+def count_text(value: object, template: str) -> str | None:
+    """'7,618명 등록'처럼 천 단위 쉼표 숫자를 문구에 넣는다. 숫자가 아니거나 0이면 None."""
+    try:
+        n = int(str(value).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+    return template.format(n=f"{n:,}") if n > 0 else None

@@ -9,7 +9,7 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from selectolax.lexbor import LexborNode as Node
 
-from contest_radar.collectors.base import REGISTRY, html_text, polite_get
+from contest_radar.collectors.base import REGISTRY, count_text, html_text, https_url, polite_get
 from contest_radar.core.dates import KST
 from contest_radar.models import RawContest
 
@@ -32,6 +32,17 @@ def parse_duration(text: str | None) -> timedelta | None:
 
 def _text(node: Node | None) -> str:
     return html_text(node.html) if node is not None else ""
+
+
+def _cover(jam: Node) -> str | None:
+    img = jam.css_first("div.jam_cover img")
+    if img is None:
+        return None
+    for part in (img.attributes.get("srcset") or "").split(","):
+        bits = part.split()
+        if len(bits) == 2 and bits[1] == "2x":
+            return https_url(bits[0])
+    return https_url(img.attributes.get("src"))
 
 
 def _build(jam: Node) -> RawContest | None:
@@ -64,6 +75,9 @@ def _build(jam: Node) -> RawContest | None:
         event_end=event_end,
         prize_text=None,
         description=f"{title} {CATEGORY} {organizer or ''}".strip(),
+        image_url=_cover(jam),
+        popularity=count_text(_text(jam.css_first(".jam_stats .number")), "{n}명 참가"),
+        location="온라인",
     )
 
 

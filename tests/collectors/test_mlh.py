@@ -53,3 +53,10 @@ async def test_season_is_injectable(respx_mock):
 def test_registered():
     import contest_radar.collectors.mlh  # noqa: F401
     assert "mlh" in REGISTRY
+
+
+async def test_poster_fields(respx_mock):
+    items, _ = await _fetch(respx_mock)
+    assert items[0].location == "In Person · Manhattan, Kansas"
+    assert items[1].location == "In Person · Toronto, Ontario"
+    assert all(i.image_url is None and i.popularity is None for i in items)

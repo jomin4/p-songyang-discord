@@ -6,7 +6,7 @@ from datetime import date
 
 import httpx
 
-from contest_radar.collectors.base import REGISTRY, polite_get
+from contest_radar.collectors.base import REGISTRY, count_text, https_url, polite_get
 from contest_radar.models import RawContest
 
 log = logging.getLogger(__name__)
@@ -83,6 +83,9 @@ def _build(h: dict, today: date) -> RawContest:
         event_end=None,
         prize_text=prize,
         description=", ".join(themes),
+        image_url=https_url(h.get("thumbnail_url")),
+        popularity=count_text(h.get("registrations_count"), "{n}명 등록"),
+        location=((h.get("displayed_location") or {}).get("location") or "").strip()[:30] or None,
     )
 
 

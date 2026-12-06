@@ -23,6 +23,14 @@ _PAST_HEADING = "지난 행사 기록"
 _KIND_TAGS = ("해커톤", "컨퍼런스", "대회", "세미나", "모임", "교육", "공모전", "부트캠프")
 
 
+def _location(tags: list[str]) -> str | None:
+    offline = next((t for t in tags if t.startswith("오프라인")), None)
+    if offline:
+        m = re.match(r"오프라인\s*\((.+)\)", offline)
+        return f"오프라인 · {m.group(1).strip()}"[:30] if m else "오프라인"
+    return "온라인" if "온라인" in tags else None
+
+
 def _build(title: str, url: str, fields: dict[str, str], today: date) -> RawContest:
     tags = re.findall(r"`([^`]+)`", fields.get("분류", ""))
     kind = next((t for t in tags if t in _KIND_TAGS), None)
@@ -43,6 +51,7 @@ def _build(title: str, url: str, fields: dict[str, str], today: date) -> RawCont
         event_end=event_end,
         prize_text=None,
         description=" ".join([title, *tags]),
+        location=_location(tags),
     )
 
 
