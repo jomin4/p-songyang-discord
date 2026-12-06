@@ -96,6 +96,10 @@ def test_post_command_only_stored(repo, contest_id):
                            ("pending_classification", "아직 분류되지 않은 공고예요")]:
         repo.set_status(contest_id, status)
         assert can_post_manually(repo.get(contest_id)) == (False, reason)
+    repo.set_status(contest_id, "ready")  # 자동 게시 대기 중인 공고도 직접 올릴 수 있다
+    assert can_post_manually(repo.get(contest_id)) == (True, None)
+    repo.set_post(contest_id, 1, 2)  # 카드가 이미 있으면 상태와 상관없이 거부
+    assert can_post_manually(repo.get(contest_id)) == (False, "이미 게시된 공고예요")
 
 
 def test_role_changes_only_touch_alert_roles():

@@ -199,6 +199,13 @@ class Repo:
                 "UPDATE contests SET forum_thread_id=?, card_message_id=? WHERE id=?",
                 (thread_id, message_id, contest_id))
 
+    def mark_posted(self, contest_id: int, thread_id: int, message_id: int) -> None:
+        """카드 위치와 posted 상태를 한 UPDATE로 기록한다(둘 중 하나만 남는 일이 없게)."""
+        with self._conn:
+            self._conn.execute(
+                "UPDATE contests SET forum_thread_id=?, card_message_id=?, status='posted'"
+                " WHERE id=?", (thread_id, message_id, contest_id))
+
     def posted_contest_ids(self) -> list[int]:
         rows = self._conn.execute(
             "SELECT id FROM contests WHERE status='posted' ORDER BY id").fetchall()

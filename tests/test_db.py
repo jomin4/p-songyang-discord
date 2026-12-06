@@ -135,3 +135,11 @@ def test_contests_with_status(repo, raw):
     repo.set_status(a, "stored")
     repo.set_status(b, "excluded")
     assert [c.id for c in repo.contests_with_status("stored")] == [a]
+
+
+def test_mark_posted_sets_post_and_status_together(repo, raw):
+    cid = repo.insert_contest(raw, "k")
+    repo.set_status(cid, "ready")
+    repo.mark_posted(cid, 11, 22)
+    c = repo.get(cid)
+    assert (c.forum_thread_id, c.card_message_id, c.status) == (11, 22, "posted")

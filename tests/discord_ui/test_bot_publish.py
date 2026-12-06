@@ -70,6 +70,7 @@ async def make_bot(repo, settings, items):
     repo.kv_set("role:보안", "77")
     repo.kv_set("role:운영자", "9")
     repo.kv_set("forumtag:보안·CTF", "100")
+    repo.kv_set("ch:신규-공모전", "1")  # /설치가 끝난 상태
     return bot, chans
 
 
@@ -115,9 +116,17 @@ async def test_one_failed_post_does_not_stop_others(repo, settings, raw):
     bot, ch = await make_bot(repo, settings, [raw, other])
     ch["신규-공모전"].fail_titles = {"2026 해커톤"}
     await bot.run_and_publish()
-    assert repo.get(1).status == "stored" and repo.get(2).status == "posted"
+    assert repo.get(1).status == "ready" and repo.get(2).status == "posted"
     logs = [m for m, _ in ch["봇-로그"].sent]
     assert any("공고 #1 게시 실패" in m for m in logs)
+    # 실패한 공고는 ready로 남아 다음 실행에서 다시 게시된다(멘션은 그때 한 번).
+    ch["신규-공모전"].fail_titles = set()
+    ch["새-공고-알림"].sent.clear()
+    bot.collectors = [FakeCollector([])]
+    await bot.run_and_publish()
+    assert repo.get(1).status == "posted" and len(ch["신규-공모전"].threads) == 2
+    alert = ch["새-공고-알림"].sent
+    assert len(alert) == 1 and "1건" in alert[0][0] and "2026 해커톤" in alert[0][0]
 
 
 async def test_failing_sources_mention_operator(repo, settings):
@@ -159,3 +168,59 @@ async def test_updates_go_to_apply_updates(repo, settings, raw):
     await bot.run_and_publish()
     assert seen["notes"] == [(1, "마감 연장 12.17 → 12.28")]
     assert seen["titles"][0][0] == 1000 and seen["cards"] == [(1000, 5001)]
+
+
+def _classified(repo, raw, status, **kw):
+    cid = repo.insert_contest(replace(raw, **kw), f"k{kw}")
+    repo.set_classification(cid, Classification(is_it=True, tags=[Tag.SECURITY], summary=["요약"],
+                                                fit_score=90, reason="적합"))
+    repo.set_status(cid, status)
+    return cid
+
+
+async def test_orphaned_ready_contest_posted_next_run(repo, settings, raw):
+    # 분류 후 게시 전에 죽은 공고(ready)는 다음 실행에서 게시되고 멘션된다.
+    repo.kv_set("first_run_done", "1")
+    cid = _classified(repo, raw, "ready")
+    bot, ch = await make_bot(repo, settings, [])
+    await bot.run_and_publish()
+    c = repo.get(cid)
+    assert c.status == "posted" and c.forum_thread_id == 1000
+    assert len(ch["새-공고-알림"].sent) == 1
+
+
+async def test_stored_backlog_not_auto_posted(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    cid = _classified(repo, raw, "stored")
+    bot, ch = await make_bot(repo, settings, [])
+    await bot.run_and_publish()
+    assert repo.get(cid).status == "stored" and ch["신규-공모전"].threads == []
+    assert ch["새-공고-알림"].sent == []
+
+
+async def test_run_skipped_before_setup(repo, settings, raw):
+    bot, ch = await make_bot(repo, settings, [raw])
+    repo._conn.execute("DELETE FROM kv WHERE key='ch:신규-공모전'")
+    await bot.run_and_publish()
+    assert repo.is_first_run() and repo.recent_contests(1) == []
+    assert ch["신규-공모전"].threads == []
+
+
+async def test_publish_manually_concurrent_posts_once(repo, settings, raw):
+    import asyncio
+
+    repo.kv_set("first_run_done", "1")
+    cid = _classified(repo, raw, "stored")
+    bot, ch = await make_bot(repo, settings, [])
+    forum = ch["신규-공모전"]
+    real = forum.create_thread
+
+    async def slow(**kw):
+        await asyncio.sleep(0)
+        return await real(**kw)
+
+    forum.create_thread = slow
+    results = await asyncio.gather(bot.publish_manually(cid), bot.publish_manually(cid))
+    assert sorted(results) == [False, True]
+    assert len(forum.threads) == 1 and len(ch["새-공고-알림"].sent) == 1
+    assert repo.get(cid).status == "posted"

@@ -74,8 +74,11 @@ class Classification(BaseModel):
     reason: str
 
 
+# pending_classification -> (excluded | stored | ready) -> posted -> confirmed -> closed
+# - stored: 첫 실행 백로그(또는 첫 실행 전에 들어온 공고). 자동 게시하지 않고 `/공모전 게시`로만 올린다.
+# - ready: 분류가 끝나 자동 게시를 기다리는 공고(outbox). 매 실행이 게시를 시도하고, 성공해야 posted.
 ContestStatus = Literal[
-    "pending_classification", "excluded", "stored", "posted", "confirmed", "closed"
+    "pending_classification", "excluded", "stored", "ready", "posted", "confirmed", "closed"
 ]
 
 

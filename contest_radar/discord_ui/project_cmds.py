@@ -241,17 +241,24 @@ class _CloseModal(discord.ui.Modal, title="프로젝트 종료"):
         await interaction.followup.send("프로젝트를 종료했어요. 수고했어요!", ephemeral=True)
 
 
+ALREADY_POSTED = "이미 게시된 공고예요"
 _NOT_POSTABLE = {
-    "posted": "이미 게시된 공고예요", "confirmed": "이미 게시된 공고예요",
-    "closed": "이미 게시된 공고예요", "excluded": "제외된 공고예요",
+    "posted": ALREADY_POSTED, "confirmed": ALREADY_POSTED,
+    "closed": ALREADY_POSTED, "excluded": "제외된 공고예요",
     "pending_classification": "아직 분류되지 않은 공고예요",
 }
 NO_SUCH_CONTEST = "없는 공고 번호예요"
 
 
+POSTABLE_STATUSES = ("stored", "ready")
+
+
 def can_post_manually(c: Contest) -> tuple[bool, str | None]:
-    """`stored` 공고만 수동 게시할 수 있다. 아니면 (False, 이유)."""
-    if c.status == "stored":
+    """카드가 없는 `stored`(백로그)·`ready`(자동 게시 대기) 공고만 수동 게시할 수 있다.
+    아니면 (False, 이유)."""
+    if c.forum_thread_id is not None:
+        return False, ALREADY_POSTED
+    if c.status in POSTABLE_STATUSES:
         return True, None
     return False, _NOT_POSTABLE.get(c.status, "게시할 수 없는 공고예요")
 
@@ -277,12 +284,15 @@ def make_contest_group(bot: Any) -> app_commands.Group:
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            await bot.publish_manually(id)
-        except Exception as e:  # 게시 전에 실패하면 stored로 남아 다시 시도할 수 있다
+            posted = await bot.publish_manually(id)
+        except Exception as e:  # 게시 전에 실패하면 상태가 그대로라 다시 시도할 수 있다
             logger.exception("수동 게시 실패: %s", id)
             await bot.log(f"공고 #{id} 수동 게시 실패: {e!r}")
             await interaction.followup.send("게시 중 오류가 났어요. #봇-로그를 확인해 주세요",
                                             ephemeral=True)
+            return
+        if not posted:  # 동시에 들어온 다른 게시(수동·자동)가 먼저 올렸다
+            await interaction.followup.send(ALREADY_POSTED, ephemeral=True)
             return
         await interaction.followup.send("게시했어요", ephemeral=True)
 

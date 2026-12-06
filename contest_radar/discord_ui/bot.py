@@ -29,6 +29,7 @@ from contest_radar.discord_ui.cards import (
 )
 from contest_radar.discord_ui.jobs import apply_updates, run_digest, run_reminders, run_usage_report
 from contest_radar.discord_ui.project_cmds import (
+    POSTABLE_STATUSES,
     make_contest_group,
     make_project_group,
     make_team_group,
@@ -133,6 +134,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         self.classifier = classifier
         self.scheduler = AsyncIOScheduler(timezone=KST)
         self.run_lock = asyncio.Lock()
+        self._post_locks: dict[int, asyncio.Lock] = {}  # 공고별 게시 잠금(수동·자동 이중 게시 방지)
 
     async def on_ready(self) -> None:
         # 재연결 때 다시 불릴 수 있다. 로그만 남기고 초기화 작업은 setup_hook에서 한다.
@@ -166,6 +168,10 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             roles = [r.id for r in getattr(interaction.user, "roles", [])]
             if not is_operator(roles, self.repo.kv_get(f"role:{OPERATOR_ROLE}")):
                 await interaction.response.send_message("운영자만 쓸 수 있어요", ephemeral=True)
+                return
+            if not self._installed():
+                await interaction.response.send_message("/설치를 먼저 실행해 주세요",
+                                                        ephemeral=True)
                 return
             if self.run_lock.locked():
                 await interaction.response.send_message("이미 수집 중이에요", ephemeral=True)
@@ -241,22 +247,30 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         await _unarchive(thread)
         await thread.send(truncate(text, MSG_LIMIT), allowed_mentions=_NO_MENTIONS)
 
-    async def publish_manually(self, contest_id: int) -> None:
-        """`/공모전 게시`: 정상 게시와 같은 멘션 규칙(적합도 기준, 역할별 묶음)을 쓴다."""
-        await self.post_contest(contest_id)
+    async def publish_manually(self, contest_id: int) -> bool:
+        """`/공모전 게시`: 정상 게시와 같은 멘션 규칙(적합도 기준, 역할별 묶음)을 쓴다.
+        이미 게시돼 있으면(동시에 들어온 다른 게시 포함) 아무것도 하지 않고 False."""
+        if not await self.post_contest(contest_id):
+            return False
         await self._send_mentions([self.repo.get(contest_id)])
+        return True
 
-    async def post_contest(self, contest_id: int) -> None:
-        c = self.repo.get(contest_id)
-        forum: discord.ForumChannel = await self._channel(FORUM_NAME)
-        wanted = set(forum_tag_ids(forum_tag_names(c), self.repo))
-        tags = [t for t in forum.available_tags if t.id in wanted]
-        embed = build_contest_embed(c, self.repo.responses(contest_id), today_kst())
-        posted = await forum.create_thread(name=thread_title(c), embed=embed,
-                                           view=contest_view(contest_id), applied_tags=tags,
-                                           allowed_mentions=_NO_MENTIONS)
-        self.repo.set_post(contest_id, posted.thread.id, posted.message.id)
-        self.repo.set_status(contest_id, "posted")
+    async def post_contest(self, contest_id: int) -> bool:
+        """카드를 올리고 posted로 바꾼다. 공고별 잠금 안에서 상태를 다시 읽어, 이미 카드가 있거나
+        게시할 상태가 아니면 False."""
+        async with self._post_locks.setdefault(contest_id, asyncio.Lock()):
+            c = self.repo.get(contest_id)
+            if c.forum_thread_id is not None or c.status not in POSTABLE_STATUSES:
+                return False
+            forum: discord.ForumChannel = await self._channel(FORUM_NAME)
+            wanted = set(forum_tag_ids(forum_tag_names(c), self.repo))
+            tags = [t for t in forum.available_tags if t.id in wanted]
+            embed = build_contest_embed(c, self.repo.responses(contest_id), today_kst())
+            posted = await forum.create_thread(name=thread_title(c), embed=embed,
+                                               view=contest_view(contest_id), applied_tags=tags,
+                                               allowed_mentions=_NO_MENTIONS)
+            self.repo.mark_posted(contest_id, posted.thread.id, posted.message.id)
+            return True
 
     async def on_contest_updates(self, updated: list[tuple[int, dict[str, tuple]]]) -> None:
         await apply_updates(self, updated)
@@ -269,7 +283,14 @@ class RadarBot(DiscordProjectOps, commands.Bot):
                 logger.exception("수집 실행 실패")
                 await self.log(f"수집 실행 실패: {e!r}")
 
+    def _installed(self) -> bool:
+        return self.repo.kv_get(f"ch:{FORUM_NAME}") is not None
+
     async def _run_and_publish(self) -> None:
+        if not self._installed():
+            # /설치 전에는 수집하지 않는다. 첫 실행 표시가 남고 백로그 목록을 잃는 것을 막는다.
+            logger.warning("/설치 전이라 수집을 건너뛰어요(#%s 채널 ID 없음)", FORUM_NAME)
+            return
         today = today_kst()
         result = await run_collection(self.repo, self.collectors, self.classifier,
                                       self.settings, today)
@@ -277,7 +298,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             if not self.repo.is_first_run():  # 첫 수집이 실제로 끝났을 때만 목록을 올린다
                 await self._post_backlog(today)
         else:
-            await self._post_new(result.new_posts)
+            await self._post_new()
         await self._post_excluded(result.excluded)
         if result.updated:
             await self.on_contest_updates(result.updated)
@@ -296,16 +317,19 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         for chunk in chunks[1:]:
             await posted.thread.send(chunk, allowed_mentions=_NO_MENTIONS)
 
-    async def _post_new(self, ids: list[int]) -> None:
+    async def _post_new(self) -> None:
+        """outbox: 이번 실행 것만이 아니라 ready 공고 전부를 게시한다(크래시로 남은 것 포함).
+        멘션은 이번 실행에서 실제로 게시된 공고만 대상으로 한다."""
         posted: list[Contest] = []
-        for cid in ids:
+        for c in self.repo.contests_with_status("ready"):
             try:
-                await self.post_contest(cid)
-            except Exception as e:  # 한 건 실패는 기록만 하고 stored로 남긴다
-                logger.exception("공고 게시 실패: %s", cid)
-                await self.log(f"공고 #{cid} 게시 실패: {e!r}")
+                ok = await self.post_contest(c.id)
+            except Exception as e:  # 한 건 실패는 기록만 하고 ready로 남겨 다음 실행에서 재시도
+                logger.exception("공고 게시 실패: %s", c.id)
+                await self.log(f"공고 #{c.id} 게시 실패: {e!r}")
                 continue
-            posted.append(self.repo.get(cid))
+            if ok:
+                posted.append(self.repo.get(c.id))
         await self._send_mentions(posted)
 
     async def _send_mentions(self, posted: list[Contest]) -> None:

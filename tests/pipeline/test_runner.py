@@ -166,3 +166,27 @@ async def test_fetched_counts_per_source(repo, settings, raw):
     r = await run_collection(repo, [FakeCollector([raw, replace(raw, source_url="u2", title="다른 해커톤")], "a"),
                                     BrokenCollector("b")], FakeClassifier(), settings, TODAY)
     assert r.fetched == {"a": 2}
+
+
+async def test_classified_contest_becomes_ready_outbox(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    r = await run_collection(repo, [FakeCollector([raw])], FakeClassifier(), settings, TODAY)
+    assert r.new_posts == [1] and repo.get(1).status == "ready"
+
+
+async def test_first_run_classification_failure_goes_to_backlog_not_posts(repo, settings, raw):
+    # 첫 실행에서 분류에 실패한 공고는 다음 실행에서 분류돼도 개별 게시(멘션) 대상이 아니다.
+    cls = FakeClassifier(fail_first=True)
+    other = replace(raw, source_url="u2", title="전혀 다른 보안 CTF", organizer="다른곳")
+    r1 = await run_collection(repo, [FakeCollector([raw, other])], cls, settings, TODAY)
+    assert r1.first_run and not repo.is_first_run() and repo.kv_get("first_run_cutoff")
+    assert repo.get(1).status == "pending_classification" and repo.get(2).status == "stored"
+    r2 = await run_collection(repo, [FakeCollector([])], cls, settings, TODAY)
+    assert not r2.first_run and r2.new_posts == [] and repo.get(1).status == "stored"
+
+
+async def test_contest_created_after_cutoff_is_ready(repo, settings, raw):
+    await run_collection(repo, [FakeCollector([])], FakeClassifier(), settings, TODAY)
+    assert not repo.is_first_run()
+    r = await run_collection(repo, [FakeCollector([raw])], FakeClassifier(), settings, TODAY)
+    assert r.new_posts == [1] and repo.get(1).status == "ready"
