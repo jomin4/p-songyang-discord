@@ -35,6 +35,7 @@ from contest_radar.discord_ui.jobs import (
     refresh_board_daily,
     run_digest,
     run_reminders,
+    run_status_tags,
     run_usage_report,
 )
 from contest_radar.discord_ui.project_cmds import (
@@ -239,6 +240,11 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         except Exception as e:  # 예약 작업이 조용히 죽지 않게 남긴다
             logger.exception("리마인드 실행 실패")
             await self.log(f"리마인드 실행 실패: {e!r}")
+        try:
+            await run_status_tags(self, today_kst())
+        except Exception as e:
+            logger.exception("상태 태그 실행 실패")
+            await self.log(f"상태 태그 실행 실패: {e!r}")
         await refresh_board_daily(self)
 
     async def digest(self) -> None:
@@ -264,6 +270,22 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         thread = await self._messageable(c.forum_thread_id)
         await _unarchive(thread)
         await thread.send(truncate(text, MSG_LIMIT), allowed_mentions=_NO_MENTIONS)
+
+    async def sync_thread_tags(self, contest_id: int) -> None:
+        """스레드의 적용 태그를 공고 상태에 맞게 다시 설정한다. 실패는 기록만 한다."""
+        try:
+            c = self.repo.get(contest_id)
+            if c.forum_thread_id is None:
+                return
+            forum: discord.ForumChannel = await self._channel(FORUM_NAME)
+            wanted = set(forum_tag_ids(forum_tag_names(c, today_kst()), self.repo))
+            tags = [t for t in forum.available_tags if t.id in wanted]
+            thread = await self._messageable(c.forum_thread_id)
+            await _unarchive(thread)
+            await thread.edit(applied_tags=tags)
+        except Exception as e:
+            logger.exception("스레드 태그 반영 실패: %s", contest_id)
+            await self.log(f"공고 #{contest_id} 스레드 태그 반영 실패: {e!r}")
 
     async def publish_manually(self, contest_id: int) -> bool:
         """`/공모전 게시`: 정상 게시와 같은 멘션 규칙(적합도 기준, 역할별 묶음)을 쓴다.

@@ -36,6 +36,7 @@ class FakeBot:
         self.renamed_threads: list[tuple[int, str]] = []
         self.edited_events: list[EventSpec] = []
         self.edited_event_ids: list[int] = []
+        self.synced_tags: list[int] = []
         self.fail_once: set[str] = set()
         self._next_id = 10_000
 
@@ -108,6 +109,10 @@ class FakeBot:
         self._maybe_fail("edit_card")
         self.cards.append({"thread_id": thread_id, "message_id": message_id,
                            "embed": embed, "view": view, "attachments": attachments})
+
+    async def sync_thread_tags(self, contest_id: int) -> None:
+        self._maybe_fail("sync_thread_tags")
+        self.synced_tags.append(contest_id)
 
     async def post_thread_note(self, contest_id: int, text: str) -> None:
         self._maybe_fail("post_thread_note")

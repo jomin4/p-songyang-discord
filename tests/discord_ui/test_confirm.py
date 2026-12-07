@@ -199,6 +199,22 @@ async def test_modal_submit_failure_reports_and_resume_on_confirm(fake_bot, repo
     assert f"<#{repo.get_project(posted_id).channel_id}>" in again.followup.sent[0][0]
 
 
+async def test_confirm_syncs_tags(fake_bot, repo, posted_id):
+    repo.upsert_response(posted_id, 11, "join", None)
+    dates = projects.ProjectDates(deadline=date(2030, 1, 5), event_start=None, event_end=None, submission=None, location="")
+    ch = await projects.confirm_project(fake_bot, posted_id, [11], dates)
+    assert fake_bot.synced_tags == [posted_id] and ch
+
+
+async def test_confirm_survives_tag_sync_failure(fake_bot, repo, posted_id):
+    repo.upsert_response(posted_id, 11, "join", None)
+    fake_bot.fail_once.add("sync_thread_tags")
+    dates = projects.ProjectDates(deadline=date(2030, 1, 5), event_start=None, event_end=None, submission=None, location="")
+    ch = await projects.confirm_project(fake_bot, posted_id, [11], dates)
+    assert ch == repo.get_project(posted_id).channel_id
+    assert repo.get(posted_id).status == "confirmed" and fake_bot.logs
+
+
 # --- Task 11: 먼저 응답하고, 카드 갱신 실패는 기록만 ---
 async def test_join_select_edits_card_message_not_its_own(fake_bot, repo, posted_id):
     card = FakeCard([])

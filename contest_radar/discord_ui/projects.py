@@ -129,6 +129,7 @@ class ProjectHost(Protocol):
     async def edit_card(self, thread_id: int, message_id: int, *, embed: discord.Embed,
                         view: discord.ui.View,
                         attachments: list[discord.File] | None = None) -> None: ...
+    async def sync_thread_tags(self, contest_id: int) -> None: ...
 
 
 # --- 확정 ---
@@ -166,7 +167,7 @@ async def confirm_project(bot: ProjectHost, contest_id: int, member_ids: list[in
     async with _locks.setdefault(contest_id, asyncio.Lock()):
         step = "channel"
         try:
-            return await _confirm(bot, contest_id, member_ids, dates)
+            channel_id = await _confirm(bot, contest_id, member_ids, dates)
         except Exception as e:
             p = bot.repo.get_project(contest_id)
             if p is not None:
@@ -175,6 +176,12 @@ async def confirm_project(bot: ProjectHost, contest_id: int, member_ids: list[in
             await bot.log(f"공고 #{contest_id} 확정 중 실패({step}): {e!r}. "
                           "다시 확정을 누르면 이어서 진행해요.")
             raise
+        try:  # 꾸미기 단계: 실패해도 확정 결과는 그대로
+            await bot.sync_thread_tags(contest_id)
+        except Exception as e:
+            logger.exception("참가확정 태그 반영 실패: %s", contest_id)
+            await bot.log(f"공고 #{contest_id} 참가확정 태그 반영 실패: {e!r}")
+        return channel_id
 
 
 async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],

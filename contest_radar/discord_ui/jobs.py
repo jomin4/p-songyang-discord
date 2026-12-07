@@ -19,7 +19,7 @@ from contest_radar.discord_ui.cards import (
 )
 from contest_radar.discord_ui.projects import refresh_schedule_board, schedule_items
 from contest_radar.discord_ui.schedule import ProjectDates, build_event_specs
-from contest_radar.models import Contest, effective_deadline
+from contest_radar.models import SOON_DAYS, Contest, effective_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,19 @@ async def run_reminders(bot: Any, today: date) -> None:
             await bot.log(f"리마인드 #{c.id} 전송 실패: {e!r}")
             continue
         bot.repo.mark_reminder(c.id, kind)
+
+
+async def run_status_tags(bot: Any, today: date) -> None:
+    """마감이 임박한 게시 공고의 스레드 태그에 `마감임박`을 반영한다. 한 건 실패가 다른 건을 막지 않는다."""
+    for c in bot.repo.contests_with_status("posted"):
+        d = effective_deadline(c)
+        if c.forum_thread_id is None or d is None or not 0 <= (d - today).days <= SOON_DAYS:
+            continue
+        try:
+            await bot.sync_thread_tags(c.id)
+        except Exception as e:
+            logger.exception("상태 태그 반영 실패: %s", c.id)
+            await bot.log(f"공고 #{c.id} 상태 태그 반영 실패: {e!r}")
 
 
 async def refresh_board_daily(bot: Any) -> None:

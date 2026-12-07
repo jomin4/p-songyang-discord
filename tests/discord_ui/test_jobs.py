@@ -1,7 +1,7 @@
 from dataclasses import replace
 from datetime import date
 
-from contest_radar.discord_ui.jobs import QUIET_WEEK, build_digest, build_reminder, run_digest, run_reminders
+from contest_radar.discord_ui.jobs import QUIET_WEEK, build_digest, build_reminder, run_digest, run_reminders, run_status_tags
 
 
 async def test_reminder_sent_once(fake_bot, repo, posted_id_deadline_in_7_days):
@@ -118,3 +118,30 @@ async def test_bot_remind_refreshes_board_even_if_reminders_fail(repo, settings,
     bot.log = log  # type: ignore[method-assign]
     await bot.remind()
     assert calls[-1] == "board" and any("리마인드 실행 실패" in str(c) for c in calls)
+
+
+def _soon_setup(repo, raw, key, status="posted", days=1, thread=True):
+    from tests.conftest import _insert
+    today = date(2026, 12, 5)
+    cid = _insert(repo, raw, key, status, deadline=date(2026, 12, 5 + days))
+    if thread:
+        repo.set_post(cid, 700 + cid, 800 + cid)
+    return cid
+
+
+async def test_run_status_tags_selects_soon_posted(fake_bot, repo, raw):
+    a = _soon_setup(repo, raw, "a")
+    _soon_setup(repo, raw, "b", days=10)
+    _soon_setup(repo, raw, "c", status="stored")
+    _soon_setup(repo, raw, "d", thread=False)
+    await run_status_tags(fake_bot, date(2026, 12, 5))
+    assert fake_bot.synced_tags == [a]
+
+
+async def test_run_status_tags_continues_after_failure(fake_bot, repo, raw):
+    a = _soon_setup(repo, raw, "a")
+    b = _soon_setup(repo, raw, "b", days=2)
+    fake_bot.fail_once.add("sync_thread_tags")
+    await run_status_tags(fake_bot, date(2026, 12, 5))
+    assert fake_bot.synced_tags == [b] and fake_bot.logs
+    assert a != b
