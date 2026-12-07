@@ -315,3 +315,18 @@ async def test_post_contest_attaches_placeholder_only_without_image(repo, settin
     by_name = {t["name"].split("] ")[1]: t for t in ch["공모전-게시판"].threads}
     assert by_name["2026 해커톤"]["file"].filename == "security.png"
     assert "file" not in by_name["CTF 대회"]
+
+
+async def test_post_backlog_list_records_thread(repo, settings, raw):
+    from datetime import date
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    bot, ch = await make_bot(repo, settings, [raw])
+
+    async def boom(*a, **k):
+        raise AssertionError("classifier must not be called")
+
+    bot.classifier.classify = boom
+    tid = await bot.post_backlog_list(date(2026, 12, 7))
+    t = ch["공모전-게시판"].threads[0]
+    assert tid == t["thread"].id and repo.kv_get("backlog_thread") == str(tid)
+    assert t["allowed_mentions"].roles is False

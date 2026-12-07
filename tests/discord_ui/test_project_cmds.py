@@ -205,3 +205,22 @@ async def test_add_command_and_close_modal(fake_bot, repo, team):
     assert again.response.modals == [] and "이미 종료" in again.response.sent[0][0]
     await modal.on_submit(_it(ch))
     assert len(fake_bot.moves) == 1
+
+
+async def test_contest_list_command_requires_operator(fake_bot):
+    calls = []
+
+    async def post_backlog_list(today):
+        calls.append(today)
+        return 4242
+
+    fake_bot.post_backlog_list = post_backlog_list
+    cmd = _cmd(project_cmds.make_contest_group(fake_bot), "목록").callback
+    it = _it(1, operator=False)
+    await cmd(it)
+    assert it.response.sent == [(project_cmds.NOT_OPERATOR, {"ephemeral": True})] and calls == []
+
+    ok = _it(1)
+    await cmd(ok)
+    assert len(calls) == 1 and "<#4242>" in ok.followup.sent[0][0]
+    assert ok.followup.sent[0][1]["ephemeral"] is True

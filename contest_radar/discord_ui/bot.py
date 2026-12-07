@@ -49,6 +49,7 @@ from contest_radar.discord_ui.setup_cmd import (
     FORUM_NAME,
     OPERATOR_ROLE,
     make_alert_command,
+    make_cleanup_command,
     make_setup_command,
 )
 from contest_radar.discord_ui.views import ContestButton, contest_view, is_operator
@@ -161,6 +162,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         self.add_dynamic_items(ContestButton)
         guild = discord.Object(id=self.settings.guild_id)
         self.tree.add_command(make_setup_command(self.repo), guild=guild)
+        self.tree.add_command(make_cleanup_command(self.repo), guild=guild)
         self.tree.add_command(self._collect_group(), guild=guild)
         self.tree.add_command(make_team_group(self), guild=guild)
         self.tree.add_command(make_project_group(self), guild=guild)
@@ -338,7 +340,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
                                       self.settings, today)
         if result.first_run:
             if not self.repo.is_first_run():  # 첫 수집이 실제로 끝났을 때만 목록을 올린다
-                await self._post_backlog(today)
+                await self.post_backlog_list(today)
         else:
             await self._post_new()
         await self._post_excluded(result.excluded)
@@ -350,7 +352,8 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         if alert:
             await self.log(alert, allowed_mentions=_ROLE_MENTIONS)
 
-    async def _post_backlog(self, today: date) -> None:
+    async def post_backlog_list(self, today: date) -> int:
+        """전체 카드 목록 스레드를 올리고 ID를 kv `backlog_thread`에 기록해 돌려준다. 분류기는 부르지 않는다."""
         posts = build_backlog_posts(self.repo.contests_with_status("stored"), today,
                                     self.settings.backlog_min_days)
         forum: discord.ForumChannel = await self._channel(FORUM_NAME)
@@ -376,6 +379,8 @@ class RadarBot(DiscordProjectOps, commands.Bot):
                 logger.warning("백로그 임베드 전송 실패, 텍스트로 다시 시도")
                 await posted.thread.send(content=post.fallback,
                                          allowed_mentions=_NO_MENTIONS)
+        self.repo.kv_set("backlog_thread", str(posted.thread.id))
+        return posted.thread.id
 
     async def _post_new(self) -> None:
         """outbox: 이번 실행 것만이 아니라 ready 공고 전부를 게시한다(크래시로 남은 것 포함).

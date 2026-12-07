@@ -12,7 +12,7 @@ from typing import Any, Protocol
 import discord
 from discord import app_commands
 
-from contest_radar.core.dates import KST
+from contest_radar.core.dates import KST, today_kst
 from contest_radar.core.text import truncate
 from contest_radar.db import Project
 from contest_radar.discord_ui.cards import EMBED_TOTAL, build_contest_embed, card_files
@@ -296,6 +296,23 @@ def make_contest_group(bot: Any) -> app_commands.Group:
             await interaction.followup.send(ALREADY_POSTED, ephemeral=True)
             return
         await interaction.followup.send("게시했어요", ephemeral=True)
+
+    @group.command(name="목록", description="전체 공고 카드 목록을 새 스레드로 다시 올립니다(운영자 전용)")
+    async def relist(interaction: discord.Interaction) -> None:
+        roles = [r.id for r in getattr(interaction.user, "roles", [])]
+        if not is_operator(roles, bot.repo.kv_get(f"role:{OPERATOR_ROLE}")):
+            await interaction.response.send_message(NOT_OPERATOR, ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            thread_id = await bot.post_backlog_list(today_kst())
+        except Exception as e:
+            logger.exception("목록 게시 실패")
+            await bot.log(f"공고 목록 게시 실패: {e!r}")
+            await interaction.followup.send("목록을 올리지 못했어요. #봇-로그를 확인해 주세요",
+                                            ephemeral=True)
+            return
+        await interaction.followup.send(f"새 목록을 올렸어요: <#{thread_id}>", ephemeral=True)
 
     return group
 

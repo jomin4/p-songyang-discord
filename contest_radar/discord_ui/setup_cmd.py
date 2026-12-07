@@ -665,3 +665,155 @@ def make_setup_command(repo: Repo) -> app_commands.Command:
         await interaction.followup.send(setup_reply(result), ephemeral=True)
 
     return setup
+
+
+# --- 정리(삭제 후보 확인 후 버튼으로만 삭제) ---
+
+OLD_TEXT_CHANNELS = ("마감-임박", "주간-다이제스트")
+OLD_VOICE_CHANNELS = ("일반",)
+OLD_BACKLOG_PREFIX = "첫 수집 공고 목록"
+BACKLOG_THREAD_KEY = "backlog_thread"
+NOT_OPERATOR_MSG = "운영자만 쓸 수 있어요"
+NOTHING_TO_CLEAN = "정리할 것이 없어요."
+_KIND_LABEL = {"channel": "채널", "category": "카테고리", "thread": "스레드"}
+
+
+@dataclass(frozen=True)
+class CleanupItem:
+    kind: Literal["channel", "category", "thread"]
+    id: int
+    label: str
+
+
+def plan_cleanup(channels: Sequence[tuple[int, str, str, int | None]],
+                 categories: Sequence[tuple[int, str, int]],
+                 threads: Sequence[tuple[int, str]],
+                 backlog_thread_id: int | None) -> list[CleanupItem]:
+    """삭제 후보. channels=(id, 종류 text/voice/forum, 이름, 부모 카테고리 id),
+    categories=(id, 이름, 자식 수), threads=포럼 스레드 (id, 이름). 새 레이아웃 이름과
+    `backlog_thread_id`는 후보가 아니다."""
+    layout_categories = {c.name for c in SERVER_LAYOUT.categories}
+    out: list[CleanupItem] = []
+    for cid, kind, name, _parent in channels:
+        if (kind == "text" and name in OLD_TEXT_CHANNELS) or (
+                kind == "voice" and name in OLD_VOICE_CHANNELS):
+            out.append(CleanupItem("channel", cid, f"채널 #{name}" if kind == "text"
+                                   else f"음성 채널 {name}"))
+    for cid, name, children in categories:
+        if children == 0 and name not in layout_categories:
+            out.append(CleanupItem("category", cid, f"빈 카테고리 {name}"))
+    for tid, name in threads:
+        if name.startswith(OLD_BACKLOG_PREFIX) and tid != backlog_thread_id:
+            out.append(CleanupItem("thread", tid, f"스레드 {name}"))
+    return out
+
+
+def is_operator(member_role_ids: Any, operator_role_id: int | str | None) -> bool:
+    # views.py가 이 모듈을 import하므로(순환) 같은 규칙을 여기 둔다.
+    return operator_role_id is not None and int(operator_role_id) in set(member_role_ids)
+
+
+def cleanup_reply(deleted: int, failed: list[str]) -> str:
+    text = f"{deleted}개를 지웠어요"
+    if failed:
+        text += f" (실패 {len(failed)}개: {', '.join(failed)})"
+    return text[:2000]
+
+
+async def run_cleanup(items: Sequence[CleanupItem], objs: Mapping[tuple[str, int], Any],
+                      ) -> tuple[int, list[str]]:
+    """`items`에 있는 것만 지운다. 하나가 실패해도 나머지를 계속한다."""
+    deleted, failed = 0, []
+    for it in items:
+        try:
+            obj = objs[(it.kind, it.id)]
+            await obj.delete(reason="contest-radar /정리")
+            deleted += 1
+        except Exception:
+            logger.exception("정리 삭제 실패: %s %s", it.kind, it.id)
+            failed.append(it.label)
+    return deleted, failed
+
+
+class _CleanupView(discord.ui.View):
+    def __init__(self, repo: Repo, items: list[CleanupItem],
+                 objs: Mapping[tuple[str, int], Any]) -> None:
+        super().__init__(timeout=300)
+        self.repo, self.items, self.objs = repo, items, objs
+        self.used = False
+        button: discord.ui.Button = discord.ui.Button(label="삭제", style=discord.ButtonStyle.danger)
+        button.callback = self._delete  # type: ignore[method-assign]
+        self.add_item(button)
+
+    async def _delete(self, interaction: discord.Interaction) -> None:
+        roles = [r.id for r in getattr(interaction.user, "roles", [])]
+        if not is_operator(roles, self.repo.kv_get(f"role:{OPERATOR_ROLE}")):
+            await interaction.response.send_message(NOT_OPERATOR_MSG, ephemeral=True)
+            return
+        if self.used:
+            await interaction.response.send_message("이미 처리했어요", ephemeral=True)
+            return
+        self.used = True
+        await interaction.response.edit_message(content="지우는 중이에요...", view=None)
+        deleted, failed = await run_cleanup(self.items, self.objs)
+        await interaction.followup.send(cleanup_reply(deleted, failed), ephemeral=True)
+
+
+def _channel_kind(ch: Any) -> str | None:
+    if isinstance(ch, discord.ForumChannel):
+        return "forum"
+    if isinstance(ch, discord.TextChannel):
+        return "text"
+    if isinstance(ch, discord.VoiceChannel):
+        return "voice"
+    return None
+
+
+async def gather_cleanup(guild: discord.Guild, repo: Repo,
+                         ) -> tuple[list[CleanupItem], dict[tuple[str, int], Any]]:
+    objs: dict[tuple[str, int], Any] = {}
+    channels: list[tuple[int, str, str, int | None]] = []
+    for ch in guild.channels:
+        kind = _channel_kind(ch)
+        if kind:
+            channels.append((ch.id, kind, ch.name, ch.category_id))
+            objs[("channel", ch.id)] = ch
+    categories = []
+    for cat in guild.categories:
+        categories.append((cat.id, cat.name, len(cat.channels)))
+        objs[("category", cat.id)] = cat
+    threads: list[tuple[int, str]] = []
+    forum_id = repo.kv_get(f"ch:{FORUM_NAME}")
+    forum = guild.get_channel(int(forum_id)) if forum_id else None
+    if isinstance(forum, discord.ForumChannel):
+        found = {t.id: t for t in forum.threads}
+        async for t in forum.archived_threads(limit=None):
+            found.setdefault(t.id, t)
+        for t in found.values():
+            threads.append((t.id, t.name))
+            objs[("thread", t.id)] = t
+    raw = repo.kv_get(BACKLOG_THREAD_KEY)
+    items = plan_cleanup(channels, categories, threads, int(raw) if raw else None)
+    return items, objs
+
+
+def make_cleanup_command(repo: Repo) -> app_commands.Command:
+    @app_commands.command(name="정리", description="옛 채널·빈 카테고리·옛 목록 스레드를 정리합니다(운영자 전용)")
+    @app_commands.guild_only()
+    async def cleanup(interaction: discord.Interaction) -> None:
+        roles = [r.id for r in getattr(interaction.user, "roles", [])]
+        if not is_operator(roles, repo.kv_get(f"role:{OPERATOR_ROLE}")):
+            await interaction.response.send_message(NOT_OPERATOR_MSG, ephemeral=True)
+            return
+        assert interaction.guild is not None
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        items, objs = await gather_cleanup(interaction.guild, repo)
+        if not items:
+            await interaction.followup.send(NOTHING_TO_CLEAN, ephemeral=True)
+            return
+        body = "\n".join(f"- {i.label}" for i in items)
+        text = f"아래 {len(items)}개를 지울까요? 삭제하면 되돌릴 수 없어요.\n{body}"
+        await interaction.followup.send(text[:2000], view=_CleanupView(repo, items, objs),
+                                        ephemeral=True)
+
+    return cleanup

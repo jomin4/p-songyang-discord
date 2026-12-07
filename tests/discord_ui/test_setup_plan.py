@@ -8,11 +8,14 @@ from contest_radar.discord_ui.setup_cmd import (
     RENAMES,
     SERVER_LAYOUT,
     CategorySpec,
+    CleanupItem,
+    CleanupItem,
     ChannelSpec,
     Rename,
     SetupResult,
     forum_tags_plan,
     merge_overwrites,
+    plan_cleanup,
     overwrites_for,
     plan_order,
     plan_renames,
@@ -271,3 +274,88 @@ def test_setup_reply_counts_and_noop():
     assert "이름 변경 2개" in text and "새로 만듦 1개" in text and "이동·순서 1개" in text
     assert "AI→AI·데이터 이름 변경" in text and len(text) <= 2000
     assert setup_reply(SetupResult(failed=["안내글 고정"])) != "이미 모두 설치되어 있어요."
+
+
+# --- 정리 후보 ---
+
+def test_plan_cleanup_candidates():
+    channels = [
+        (1, "text", "마감-임박", 10), (2, "text", "주간-다이제스트", 10),
+        (3, "voice", "일반", 11), (4, "text", "일반", 11),
+        (5, "text", "알림", 12), (6, "text", "잡담", 13), (7, "voice", "회의실", 14),
+        (8, "forum", "공모전-게시판", 12), (9, "voice", "마감-임박", 11),
+    ]
+    categories = [
+        (20, "일정", 0), (21, "채팅", 0), (22, "옛 카테고리", 3),   # 채널이 남은 옛 카테고리 제외
+        (23, "💬 라운지", 0), (24, "🔒 운영", 0),                   # 새 레이아웃 이름 제외
+    ]
+    threads = [
+        (30, "첫 수집 공고 목록 (12-06)"), (31, "첫 수집 공고 목록 (12-07)"),
+        (32, "일반 스레드"),
+    ]
+    got = plan_cleanup(channels, categories, threads, backlog_thread_id=31)
+    assert {(i.kind, i.id) for i in got} == {
+        ("channel", 1), ("channel", 2), ("channel", 3),
+        ("category", 20), ("category", 21), ("thread", 30)}
+    assert all(isinstance(i, CleanupItem) and i.label for i in got)
+    assert plan_cleanup([], [], [(31, "첫 수집 공고 목록")], 31) == []
+    assert [i.id for i in plan_cleanup([], [], [(31, "첫 수집 공고 목록")], None)] == [31]
+
+
+# --- 정리 버튼 ---
+
+class _DelObj:
+    def __init__(self, fail=False):
+        self.fail, self.deleted = fail, False
+
+    async def delete(self, **kw):
+        if self.fail:
+            raise RuntimeError("no")
+        self.deleted = True
+
+
+class _CleanResp:
+    def __init__(self):
+        self.sent, self.edited = [], []
+
+    async def send_message(self, content=None, **kw):
+        self.sent.append(content)
+
+    async def edit_message(self, **kw):
+        self.edited.append(kw)
+
+
+class _CleanFollow:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, content, **kw):
+        self.sent.append(content)
+
+
+async def test_cleanup_button_rechecks_operator_and_deletes_only_candidates(repo):
+    from types import SimpleNamespace
+
+    from contest_radar.discord_ui.setup_cmd import _CleanupView
+    repo.kv_set("role:운영자", "9")
+    items = [CleanupItem("channel", 1, "채널 #마감-임박"), CleanupItem("thread", 2, "스레드 옛"),
+             CleanupItem("category", 3, "빈 카테고리 x")]
+    objs = {("channel", 1): _DelObj(), ("thread", 2): _DelObj(fail=True), ("category", 3): _DelObj(),
+            ("channel", 99): _DelObj()}  # 후보 밖
+    view = _CleanupView(repo, items, objs)
+    button = view.children[0]
+    assert button.style is discord.ButtonStyle.danger
+
+    def inter(roles):
+        return SimpleNamespace(user=SimpleNamespace(roles=[SimpleNamespace(id=r) for r in roles]),
+                               response=_CleanResp(), followup=_CleanFollow())
+
+    bad = inter([])
+    await button.callback(bad)
+    assert "운영자" in bad.response.sent[0] and not any(o.deleted for o in objs.values())
+
+    ok = inter([9])
+    await button.callback(ok)
+    assert objs[("channel", 1)].deleted and objs[("category", 3)].deleted
+    assert not objs[("channel", 99)].deleted
+    assert "2개를 지웠어요" in ok.followup.sent[0] and "스레드 옛" in ok.followup.sent[0]
