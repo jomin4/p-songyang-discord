@@ -535,3 +535,17 @@ async def test_guide_new_post_is_pinned(repo, monkeypatch):
     monkeypatch.setattr(setup_cmd, "_find", lambda *a, **k: ch)
     await setup_cmd._post_guide(None, repo, {}, SetupResult())
     assert ch.sent[0].pins == 1 and repo.kv_get(setup_cmd.GUIDE_MSG_KEY) == "7"
+
+
+def test_split_reorder_one_parent_change_per_request():
+    from contest_radar.discord_ui.setup_cmd import split_reorder
+    payload = [
+        {"id": 1, "position": 0},
+        {"id": 2, "position": 1, "parent_id": 10, "lock_permissions": False},
+        {"id": 3, "position": 2, "parent_id": 11, "lock_permissions": False},
+        {"id": 4, "position": 3},
+    ]
+    parts = split_reorder(payload)
+    assert parts == [[payload[1]], [payload[2]], [payload[0], payload[3]]]
+    assert all(sum("parent_id" in d for d in p) <= 1 for p in parts)
+    assert split_reorder([]) == []

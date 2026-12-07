@@ -404,6 +404,14 @@ def plan_reorder(members: Sequence[tuple[int, int, int | None]], target: Sequenc
     return out
 
 
+def split_reorder(payload: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """디스코드는 일괄 위치 변경 한 번에 카테고리(parent_id) 변경을 하나만 받는다(40009).
+    카테고리를 옮기는 항목은 하나씩 따로, 나머지 위치만 바꾸는 항목은 마지막에 한 번에 보낸다."""
+    moves = [[d] for d in payload if "parent_id" in d]
+    rest = [d for d in payload if "parent_id" not in d]
+    return moves + ([rest] if rest else [])
+
+
 def _bucket(ch: Any) -> str:
     if isinstance(ch, discord.CategoryChannel):
         return "category"
@@ -445,7 +453,8 @@ async def _arrange(guild: discord.Guild, created: Created, result: SetupResult) 
         if not payload:
             continue
         try:
-            await guild._state.http.bulk_channel_update(guild.id, payload, reason=_REASON)
+            for part in split_reorder(payload):
+                await guild._state.http.bulk_channel_update(guild.id, part, reason=_REASON)
         except discord.HTTPException:
             _fail(result, _BUCKET_LABEL[bucket])
             continue
