@@ -53,8 +53,8 @@ def test_backlog_title():
 
 
 def test_role_ids_from_kv(repo):
-    repo.kv_set("role:보안", "11")
-    repo.kv_set("role:AI", "22")
+    repo.kv_set("role:보안·CTF", "11")
+    repo.kv_set("role:AI·데이터", "22")
     assert role_ids_from_kv(repo) == {Tag.SECURITY: 11, Tag.AI: 22}
 
 

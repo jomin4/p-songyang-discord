@@ -24,12 +24,16 @@ TAG_LABELS: dict[Tag, str] = {
     Tag.AI: "AI·데이터",
 }
 
-TAG_ROLE: dict[Tag, str] = {
+# 분야 태그 = 알림 역할 (이름이 같다).
+TAG_ROLE: dict[Tag, str] = dict(TAG_LABELS)
+
+# 프로젝트 채널 이름 전용 (짧은 슬러그).
+TAG_SLUG: dict[Tag, str] = {
     Tag.HACKATHON: "해커톤",
     Tag.SECURITY: "보안",
     Tag.GAME: "게임",
     Tag.WEBAPP: "웹앱",
-    Tag.AI: "AI",
+    Tag.AI: "ai",
 }
 
 TAG_COLOR: dict[Tag, int] = {
@@ -42,6 +46,22 @@ TAG_COLOR: dict[Tag, int] = {
 
 Region = Literal["domestic", "overseas"]
 REGION_LABELS: dict[str, str] = {"domestic": "국내", "overseas": "해외"}
+
+ETC_LABEL = "기타"
+FORMAT_TAG_LABELS: dict[str, str] = {"online": "온라인", "offline": "오프라인"}
+SOON_LABEL = "마감임박"
+CONFIRMED_LABEL = "참가확정"
+SOON_DAYS = 3
+
+FORUM_TAG_EMOJI: dict[str, str] = {
+    "해커톤": "🏆", "보안·CTF": "🛡️", "게임": "🎮", "웹·앱": "🌐", "AI·데이터": "🤖",
+    "기타": "📦", "국내": "🇰🇷", "해외": "🌏", "온라인": "💻", "오프라인": "📍",
+    "마감임박": "⏰", "참가확정": "✅",
+}
+ALL_FORUM_TAGS: tuple[str, ...] = (
+    *TAG_LABELS.values(), ETC_LABEL, *REGION_LABELS.values(),
+    *FORMAT_TAG_LABELS.values(), SOON_LABEL, CONFIRMED_LABEL,
+)
 
 
 @dataclass

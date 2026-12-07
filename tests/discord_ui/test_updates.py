@@ -103,9 +103,9 @@ def test_post_command_only_stored(repo, contest_id):
 
 
 def test_role_changes_only_touch_alert_roles():
-    assert ALERT_ROLES == ("해커톤", "보안", "게임", "웹앱", "AI")
-    add, remove = role_changes({"AI", "보안"}, {"보안", "게임", "운영자"})
-    assert (add, remove) == ({"AI"}, {"게임"})
+    assert ALERT_ROLES == ("해커톤", "보안·CTF", "게임", "웹·앱", "AI·데이터")
+    add, remove = role_changes({"AI·데이터", "보안·CTF"}, {"보안·CTF", "게임", "운영자"})
+    assert (add, remove) == ({"AI·데이터"}, {"게임"})
     assert role_changes({"운영자"}, {"운영자"}) == (set(), set())
 
 
@@ -159,7 +159,7 @@ async def test_alert_select_forbidden_replies_in_korean():
 
     repo = Repo(":memory:")
     repo.init_schema()
-    repo.kv_set("role:보안", "11")
+    repo.kv_set("role:보안·CTF", "11")
     role = SimpleNamespace(id=11)
 
     class Member(discord.Member):
@@ -174,7 +174,7 @@ async def test_alert_select_forbidden_replies_in_korean():
 
     member = Member()
     sel = _AlertSelect(repo, member)
-    sel._values = ["보안"]
+    sel._values = ["보안·CTF"]
     sent = {}
 
     async def edit_message(**kw):

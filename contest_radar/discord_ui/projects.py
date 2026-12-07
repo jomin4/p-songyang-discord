@@ -24,7 +24,7 @@ from contest_radar.discord_ui.schedule import (
     render_schedule_board,
 )
 from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE
-from contest_radar.models import TAG_ROLE, Contest
+from contest_radar.models import TAG_SLUG, Contest
 
 __all__ = ["PROJECT_THREADS", "ProjectDates", "ProjectHost", "DiscordProjectOps",
            "channel_marker", "channel_overwrites_plan", "confirm_project", "kickoff_message",
@@ -56,7 +56,7 @@ def _now() -> datetime:
 def project_channel_name(c: Contest, today: date) -> str:
     """`{yy}-{태그역할명}-{짧은이름}`, 소문자, 100자 이하."""
     tags = c.classification.tags if c.classification else []
-    role = TAG_ROLE[tags[0]] if tags else "프로젝트"
+    role = TAG_SLUG[tags[0]] if tags else "프로젝트"
     short = slugify_short(c.title) or "프로젝트"
     return f"{today.year % 100:02d}-{role}-{short}".lower()[:CHANNEL_NAME_LIMIT]
 

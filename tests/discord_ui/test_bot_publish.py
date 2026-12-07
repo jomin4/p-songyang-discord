@@ -72,7 +72,7 @@ async def make_bot(repo, settings, items):
         return chans[name]
 
     bot._channel = _channel  # type: ignore[method-assign]
-    repo.kv_set("role:보안", "77")
+    repo.kv_set("role:보안·CTF", "77")
     repo.kv_set("role:운영자", "9")
     repo.kv_set("forumtag:보안·CTF", "100")
     repo.kv_set("ch:신규-공모전", "1")  # /설치가 끝난 상태

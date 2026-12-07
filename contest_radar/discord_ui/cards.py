@@ -9,7 +9,12 @@ from contest_radar.core.dates import dday, today_kst
 from contest_radar.core.text import truncate
 from contest_radar.db import Response
 from contest_radar.models import (
+    CONFIRMED_LABEL,
+    ETC_LABEL,
+    FORMAT_TAG_LABELS,
     REGION_LABELS,
+    SOON_DAYS,
+    SOON_LABEL,
     TAG_COLOR,
     TAG_LABELS,
     Contest,
@@ -107,8 +112,20 @@ def build_contest_embed(c: Contest, responses: list[Response], today: date,
     return embed
 
 
-def forum_tag_names(c: Contest) -> list[str]:
-    names = [TAG_LABELS[t] for t in (c.classification.tags if c.classification else [])]
+def forum_tag_names(c: Contest, today: date) -> list[str]:
+    """상태 -> 분야(없으면 기타) -> 방식 -> 지역 순, 앞에서 5개."""
+    names: list[str] = []
+    if c.status == "confirmed":
+        names.append(CONFIRMED_LABEL)
+    elif c.status == "posted":
+        deadline = effective_deadline(c)
+        if deadline is not None and 0 <= (deadline - today).days <= SOON_DAYS:
+            names.append(SOON_LABEL)
+    cl = c.classification
+    fields = [TAG_LABELS[t] for t in (cl.tags if cl else [])]
+    names.extend(fields or [ETC_LABEL])
+    if cl and cl.format in FORMAT_TAG_LABELS:
+        names.append(FORMAT_TAG_LABELS[cl.format])
     names.append(REGION_LABELS.get(c.region, c.region))
     return names[:5]
 

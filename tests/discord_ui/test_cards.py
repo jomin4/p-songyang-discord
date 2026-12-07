@@ -51,8 +51,40 @@ def test_embed_color_and_format(contest):
     assert next(f for f in e.fields if f.name == "방식").value == "온·오프라인"
 
 
+TODAY = date(2026, 12, 15)  # contest 마감 12-17 -> D-2
+
+
 def test_forum_tags_max_five(contest):
-    assert len(forum_tag_names(with_cls(contest, tags=list(Tag)))) == 5
+    assert len(forum_tag_names(with_cls(contest, tags=list(Tag)), TODAY)) == 5
+
+
+def test_forum_tags_order(contest):
+    c = replace(with_cls(contest, tags=[Tag.HACKATHON], format="online"), status="posted")
+    assert forum_tag_names(c, TODAY) == ["마감임박", "해커톤", "온라인", "국내"]
+
+
+def test_forum_tags_no_classification_is_etc(contest):
+    c = replace(contest, classification=None)
+    assert forum_tag_names(c, TODAY) == ["기타", "국내"]
+
+
+def test_forum_tags_hybrid_has_no_format(contest):
+    assert forum_tag_names(with_cls(contest, format="hybrid"), TODAY) == ["보안·CTF", "국내"]
+
+
+def test_forum_tags_cap_drops_region(contest):
+    c = replace(with_cls(contest, tags=[Tag.HACKATHON, Tag.GAME, Tag.AI], format="offline"),
+                status="confirmed", region="overseas")
+    names = forum_tag_names(c, TODAY)
+    assert len(names) == 5 and "해외" not in names and names[0] == "참가확정"
+
+
+def test_forum_tags_soon_only_when_posted_and_within_window(contest):
+    assert "마감임박" not in forum_tag_names(contest, TODAY)  # stored
+    assert "마감임박" not in forum_tag_names(replace(contest, status="posted"), date(2026, 12, 10))
+    assert "마감임박" in forum_tag_names(replace(contest, status="posted"), date(2026, 12, 14))
+    assert "마감임박" in forum_tag_names(replace(contest, status="posted"), date(2026, 12, 17))
+    assert "마감임박" not in forum_tag_names(replace(contest, status="posted"), date(2026, 12, 18))
 
 
 def test_thread_title(contest):

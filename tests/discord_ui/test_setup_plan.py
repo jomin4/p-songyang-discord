@@ -21,7 +21,7 @@ def test_full_plan_covers_spec_layout():
                                "제외된-공고", "일정", "회의록"}
     assert by_kind["forum"] == {"신규-공모전"}
     assert by_kind["voice"] == {"회의실"}
-    assert by_kind["role"] == {"운영자", "해커톤", "보안", "게임", "웹앱", "AI"}
+    assert by_kind["role"] == {"운영자", "해커톤", "보안·CTF", "게임", "웹·앱", "AI·데이터"}
     assert by_kind["forumtag"] == set(TAG_LABELS.values()) | {"국내", "해외"}
 
 
@@ -61,6 +61,6 @@ def test_layout_kv_keys():
     assert SERVER_LAYOUT.forum_tags[:5] == tuple(TAG_LABELS.values())
     keys = {(a.kind, a.name): a.kv_key for a in plan_setup(set())}
     assert keys[("forumtag", "보안·CTF")] == "forumtag:보안·CTF"
-    assert keys[("role", "보안")] == "role:보안"
+    assert keys[("role", "보안·CTF")] == "role:보안·CTF"
     assert keys[("forum", "신규-공모전")] == "ch:신규-공모전"
     assert keys[("category", "운영")] == "cat:운영"

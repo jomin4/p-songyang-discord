@@ -273,7 +273,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             if c.forum_thread_id is not None or c.status not in POSTABLE_STATUSES:
                 return False
             forum: discord.ForumChannel = await self._channel(FORUM_NAME)
-            wanted = set(forum_tag_ids(forum_tag_names(c), self.repo))
+            wanted = set(forum_tag_ids(forum_tag_names(c, today_kst()), self.repo))
             tags = [t for t in forum.available_tags if t.id in wanted]
             embed = build_contest_embed(c, self.repo.responses(contest_id), today_kst())
             posted = await forum.create_thread(name=thread_title(c), embed=embed,
