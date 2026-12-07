@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 PROJECT_THREADS = ["아이디어", "기술 스택", "회의록"]
 CH_SCHEDULE = "일정"
-CAT_ACTIVE = "진행 중 프로젝트"
+CAT_ACTIVE = "③ 참가·진행"
 KV_BOARD = "msg:schedule_board"
 CHANNEL_NAME_LIMIT = 100
 _STEPS_KEY = "_steps"

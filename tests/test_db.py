@@ -219,3 +219,10 @@ def test_migrates_old_schema(tmp_path):
     repo.init_schema()
     c = repo.get(1)
     assert (c.image_url, c.popularity, c.location) == (None, None, None)
+
+
+def test_kv_delete(repo):
+    repo.kv_set("role:보안", "5")
+    repo.kv_delete("role:보안")
+    assert repo.kv_get("role:보안") is None
+    repo.kv_delete("role:보안")  # 없어도 오류 없음

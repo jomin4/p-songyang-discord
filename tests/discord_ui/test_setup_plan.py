@@ -1,12 +1,37 @@
 from __future__ import annotations
 
-from contest_radar.discord_ui.setup_cmd import SERVER_LAYOUT, plan_setup
-from contest_radar.models import TAG_LABELS
+import discord
+
+from contest_radar.discord_ui.setup_cmd import (
+    FORUM_NAME,
+    GUIDE_TEXT,
+    RENAMES,
+    SERVER_LAYOUT,
+    CategorySpec,
+    ChannelSpec,
+    Rename,
+    SetupResult,
+    forum_tags_plan,
+    merge_overwrites,
+    overwrites_for,
+    plan_order,
+    plan_renames,
+    plan_setup,
+    setup_reply,
+)
+from contest_radar.models import ALL_FORUM_TAGS, FORUM_TAG_EMOJI, TAG_LABELS
+
+NEW_CATEGORIES = ["① 시작하기", "② 공모전 찾기", "③ 참가·진행", "④ 지난 프로젝트",
+                  "💬 라운지", "🔒 운영"]
+
+
+def _full_existing() -> set[tuple[str, str]]:
+    return {(a.kind, a.name) for a in plan_setup(set())}
 
 
 def test_plan_setup_idempotent():
     full = plan_setup(set())
-    assert any(a.name == "신규-공모전" and a.kind == "forum" for a in full)
+    assert any(a.name == "공모전-게시판" and a.kind == "forum" for a in full)
     assert plan_setup({a.name for a in full}) == []
 
 
@@ -15,14 +40,13 @@ def test_full_plan_covers_spec_layout():
     by_kind: dict[str, set[str]] = {}
     for a in full:
         by_kind.setdefault(a.kind, set()).add(a.name)
-    assert by_kind["category"] == {"운영", "공모전 레이더", "일정", "회의",
-                                   "진행 중 프로젝트", "지난 프로젝트"}
-    assert by_kind["text"] == {"공지", "봇-로그", "새-공고-알림", "마감-임박", "주간-다이제스트",
-                               "제외된-공고", "일정", "회의록"}
-    assert by_kind["forum"] == {"신규-공모전"}
+    assert by_kind["category"] == set(NEW_CATEGORIES)
+    assert by_kind["text"] == {"안내", "공지", "알림", "일정", "회의록", "잡담", "봇-로그",
+                               "제외된-공고"}
+    assert by_kind["forum"] == {"공모전-게시판"}
     assert by_kind["voice"] == {"회의실"}
     assert by_kind["role"] == {"운영자", "해커톤", "보안·CTF", "게임", "웹·앱", "AI·데이터"}
-    assert by_kind["forumtag"] == set(TAG_LABELS.values()) | {"국내", "해외"}
+    assert by_kind["forumtag"] == set(ALL_FORUM_TAGS)
 
 
 def test_channels_have_parent_category_and_categories_come_first():
@@ -33,19 +57,27 @@ def test_channels_have_parent_category_and_categories_come_first():
             assert a.parent is not None
             assert order[("category", a.parent)] < order[(a.kind, a.name)]
         if a.kind == "forumtag":
-            assert a.parent == "신규-공모전"
-            assert order[("forum", "신규-공모전")] < order[(a.kind, a.name)]
-    alert = next(a for a in full if a.name == "새-공고-알림")
-    assert alert.parent == "공모전 레이더" and alert.kind == "text"
+            assert a.parent == "공모전-게시판"
+            assert order[("forum", "공모전-게시판")] < order[(a.kind, a.name)]
+    alert = next(a for a in full if a.name == "알림")
+    assert alert.parent == "② 공모전 찾기" and alert.kind == "text"
+
+
+def test_plan_setup_roles_first():
+    full = plan_setup(set())
+    kinds = [a.kind for a in full]
+    last_role = max(i for i, k in enumerate(kinds) if k == "role")
+    first_cat = min(i for i, k in enumerate(kinds) if k == "category")
+    assert last_role < first_cat
 
 
 def test_plan_only_missing_items():
-    plan = plan_setup({"공지", "봇-로그"}, existing_categories={"운영"},
+    plan = plan_setup({"공지", "봇-로그"}, existing_categories={"🔒 운영"},
                       existing_roles={"운영자"}, existing_tags={"국내"})
     names = {(a.kind, a.name) for a in plan}
-    assert ("category", "운영") not in names and ("text", "공지") not in names
+    assert ("category", "🔒 운영") not in names and ("text", "공지") not in names
     assert ("role", "운영자") not in names and ("forumtag", "국내") not in names
-    assert ("text", "마감-임박") in names and ("forumtag", "해외") in names
+    assert ("text", "알림") in names and ("forumtag", "해외") in names
 
 
 def test_namespaces_are_separate():
@@ -53,14 +85,189 @@ def test_namespaces_are_separate():
     plan = plan_setup(set(), existing_categories={"일정"}, existing_roles={"해커톤"},
                       existing_tags=set())
     names = {(a.kind, a.name) for a in plan}
-    assert ("category", "일정") not in names and ("text", "일정") in names
+    assert ("text", "일정") in names
     assert ("role", "해커톤") not in names and ("forumtag", "해커톤") in names
 
 
 def test_layout_kv_keys():
-    assert SERVER_LAYOUT.forum_tags[:5] == tuple(TAG_LABELS.values())
+    assert SERVER_LAYOUT.forum_tags == ALL_FORUM_TAGS
     keys = {(a.kind, a.name): a.kv_key for a in plan_setup(set())}
     assert keys[("forumtag", "보안·CTF")] == "forumtag:보안·CTF"
     assert keys[("role", "보안·CTF")] == "role:보안·CTF"
-    assert keys[("forum", "신규-공모전")] == "ch:신규-공모전"
-    assert keys[("category", "운영")] == "cat:운영"
+    assert keys[("forum", "공모전-게시판")] == "ch:공모전-게시판"
+    assert keys[("category", "🔒 운영")] == "cat:🔒 운영"
+
+
+def test_layout_names():
+    assert FORUM_NAME == "공모전-게시판" and SERVER_LAYOUT.forum == FORUM_NAME
+    cats = SERVER_LAYOUT.categories
+    assert [c.name for c in cats] == NEW_CATEGORIES
+    assert [c.private for c in cats] == [False] * 5 + [True]
+    layout = {c.name: list(c.channels) for c in cats}
+    assert layout["① 시작하기"] == [ChannelSpec("안내", readonly=True),
+                                  ChannelSpec("공지", readonly=True)]
+    assert layout["② 공모전 찾기"] == [ChannelSpec("공모전-게시판", "forum"), ChannelSpec("알림")]
+    assert layout["③ 참가·진행"] == [ChannelSpec("일정"), ChannelSpec("회의록"),
+                                  ChannelSpec("회의실", "voice")]
+    assert layout["④ 지난 프로젝트"] == []
+    assert layout["💬 라운지"] == [ChannelSpec("잡담")]
+    assert layout["🔒 운영"] == [ChannelSpec("봇-로그"), ChannelSpec("제외된-공고")]
+    assert SERVER_LAYOUT.roles[0] == "운영자"
+
+
+# --- 이름 변경 ---
+
+OLD_NAMES = {("forum", "신규-공모전"), ("text", "새-공고-알림"), ("text", "일반"),
+             ("category", "운영"), ("category", "공모전 레이더"),
+             ("category", "진행 중 프로젝트"), ("category", "지난 프로젝트"),
+             ("role", "보안"), ("role", "웹앱"), ("role", "AI")}
+
+
+def test_renames_table():
+    assert RENAMES == (
+        Rename("forum", "신규-공모전", "공모전-게시판"),
+        Rename("text", "새-공고-알림", "알림"),
+        Rename("text", "일반", "잡담"),
+        Rename("category", "운영", "🔒 운영"),
+        Rename("category", "공모전 레이더", "② 공모전 찾기"),
+        Rename("category", "진행 중 프로젝트", "③ 참가·진행"),
+        Rename("category", "지난 프로젝트", "④ 지난 프로젝트"),
+        Rename("role", "보안", "보안·CTF"),
+        Rename("role", "웹앱", "웹·앱"),
+        Rename("role", "AI", "AI·데이터"),
+    )
+    assert RENAMES[0].old_key == "ch:신규-공모전" and RENAMES[0].new_key == "ch:공모전-게시판"
+    assert RENAMES[3].old_key == "cat:운영" and RENAMES[7].new_key == "role:보안·CTF"
+
+
+def test_plan_renames_basic():
+    assert plan_renames(OLD_NAMES) == list(RENAMES)
+
+
+def test_plan_renames_idempotent():
+    new = _full_existing()
+    assert plan_renames(new) == []
+    assert plan_setup({n for _, n in new}, existing_categories={n for k, n in new
+                                                                if k == "category"},
+                      existing_roles={n for k, n in new if k == "role"},
+                      existing_tags=set(ALL_FORUM_TAGS)) == []
+
+
+def test_rename_skipped_when_target_exists():
+    plan = plan_renames({("text", "새-공고-알림"), ("text", "알림")})
+    assert plan == []
+
+
+def test_voice_general_not_renamed():
+    assert plan_renames({("voice", "일반")}) == []
+    assert plan_renames({("text", "일반")}) == [Rename("text", "일반", "잡담")]
+
+
+# --- 권한 ---
+
+class _Obj:
+    def __init__(self, oid: int) -> None:
+        self.id = oid
+
+    def __hash__(self) -> int:
+        return self.id
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Obj) and other.id == self.id
+
+
+class _Guild:
+    def __init__(self) -> None:
+        self.default_role = _Obj(1)
+
+
+def test_overwrites_readonly_and_private():
+    g, op, bot = _Guild(), _Obj(2), _Obj(3)
+    ro = overwrites_for(ChannelSpec("안내", readonly=True), g, op, bot)
+    assert set(ro) == {g.default_role, bot}
+    assert ro[g.default_role].send_messages is False
+    assert ro[g.default_role].create_public_threads is False
+    assert ro[bot].send_messages is True
+
+    pv = overwrites_for(CategorySpec("🔒 운영", private=True), g, op, bot)
+    assert set(pv) == {g.default_role, op, bot}
+    assert pv[g.default_role].view_channel is False
+    for who in (op, bot):
+        assert pv[who].view_channel is True and pv[who].send_messages is True
+
+    assert overwrites_for(ChannelSpec("잡담"), g, op, bot) == {}
+    assert overwrites_for(CategorySpec("💬 라운지"), g, op, bot) == {}
+    # 운영자 역할을 못 찾으면 봇과 @everyone만
+    assert set(overwrites_for(CategorySpec("🔒 운영", private=True), g, None, bot)) == {
+        g.default_role, bot}
+
+
+def test_merge_overwrites_only_when_changed():
+    every, bot, other = _Obj(1), _Obj(3), _Obj(9)
+    keep = discord.PermissionOverwrite(attach_files=False)
+    current = {every: discord.PermissionOverwrite(add_reactions=False), other: keep}
+    desired = {every: discord.PermissionOverwrite(send_messages=False),
+               bot: discord.PermissionOverwrite(send_messages=True)}
+    merged = merge_overwrites(current, desired)
+    assert merged is not None
+    assert merged[every].send_messages is False and merged[every].add_reactions is False
+    assert merged[bot].send_messages is True and merged[other] == keep
+    assert merge_overwrites(merged, desired) is None
+    assert merge_overwrites(current, {}) is None
+
+
+# --- 순서 ---
+
+def test_plan_order_wanted_first_then_rest():
+    cur = ["채팅 채널", "운영", "공모전 레이더", "③"]
+    assert plan_order(cur, ["①", "공모전 레이더", "③", "운영"]) == [
+        "공모전 레이더", "③", "운영", "채팅 채널"]
+    assert plan_order(["a", "b", "x"], ["a", "b"]) is None
+
+
+def test_plan_order_groups_allow_others_elsewhere():
+    # 다른 카테고리의 채널은 앞에 있어도 된다. 같은 카테고리 안에서는 레이아웃 채널이 먼저.
+    group = {"x": "기본", "a": "①", "b": "①", "p": "①"}
+    assert plan_order(["x", "a", "b", "p"], ["a", "b"], group) is None
+    assert plan_order(["x", "p", "a", "b"], ["a", "b"], group) == ["a", "b", "x", "p"]
+    assert plan_order(["b", "a"], ["a", "b"], {"a": "①", "b": "①"}) == ["a", "b"]
+
+
+# --- 포럼 태그 ---
+
+def test_forum_tags_plan_keeps_existing_and_adds_missing():
+    existing = [("해커톤", None), ("국내", "🇰🇷"), ("직접만든태그", "⭐")]
+    out = forum_tags_plan(existing, ALL_FORUM_TAGS, FORUM_TAG_EMOJI)
+    assert out is not None
+    names = [n for n, _ in out]
+    assert names[:3] == ["해커톤", "국내", "직접만든태그"]
+    assert set(names) == set(ALL_FORUM_TAGS) | {"직접만든태그"} and len(names) == 13
+    assert dict(out)["해커톤"] == "🏆" and dict(out)["직접만든태그"] == "⭐"
+    assert forum_tags_plan(out, ALL_FORUM_TAGS, FORUM_TAG_EMOJI) is None
+
+
+def test_forum_tags_plan_ignores_variation_selector():
+    full = [(n, FORUM_TAG_EMOJI[n].replace("️", "")) for n in ALL_FORUM_TAGS]
+    assert forum_tags_plan(full, ALL_FORUM_TAGS, FORUM_TAG_EMOJI) is None
+
+
+# --- 안내글 ---
+
+def test_guide_text_korean_and_short():
+    assert len(GUIDE_TEXT) <= 2000
+    for s in ("/알림설정", "/공모전 게시", "①", "②", "③", "④", "공모전-게시판", "알림"):
+        assert s in GUIDE_TEXT
+
+
+def test_tag_labels_still_first_in_forum_tags():
+    assert SERVER_LAYOUT.forum_tags[:5] == tuple(TAG_LABELS.values())
+
+
+def test_setup_reply_counts_and_noop():
+    assert setup_reply(SetupResult()) == "이미 모두 설치되어 있어요."
+    r = SetupResult(renamed=["보안→보안·CTF", "운영→🔒 운영"], created=["안내"],
+                    moved=["공지"], failed=["AI→AI·데이터 이름 변경"])
+    text = setup_reply(r)
+    assert "이름 변경 2개" in text and "새로 만듦 1개" in text and "이동·순서 1개" in text
+    assert "AI→AI·데이터 이름 변경" in text and len(text) <= 2000
+    assert setup_reply(SetupResult(failed=["안내글 고정"])) != "이미 모두 설치되어 있어요."

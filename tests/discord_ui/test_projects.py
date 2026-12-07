@@ -224,7 +224,7 @@ def _adapter(repo, settings, monkeypatch, *, roles=(9,), existing=()):
     from contest_radar.discord_ui.bot import RadarBot
 
     bot = RadarBot(settings, repo, [], None)  # type: ignore[arg-type]
-    repo.kv_set("cat:진행 중 프로젝트", "70")
+    repo.kv_set("cat:③ 참가·진행", "70")
     logs: list[str] = []
 
     async def log(msg, **kw):

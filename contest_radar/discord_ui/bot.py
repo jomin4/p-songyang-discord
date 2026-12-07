@@ -58,7 +58,7 @@ from contest_radar.pipeline.runner import RunResult, run_collection
 logger = logging.getLogger(__name__)
 
 CH_LOG = "봇-로그"
-CH_ALERT = "새-공고-알림"
+CH_ALERT = "알림"
 CH_EXCLUDED = "제외된-공고"
 
 COLLECT_HOURS = (9, 13, 18, 22)

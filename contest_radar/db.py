@@ -360,6 +360,10 @@ class Repo:
                 "INSERT INTO kv (key, value) VALUES (?,?)"
                 " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
+    def kv_delete(self, key: str) -> None:
+        with self._conn:
+            self._conn.execute("DELETE FROM kv WHERE key=?", (key,))
+
     def is_first_run(self) -> bool:
         return self.kv_get("first_run_done") is None
 

@@ -33,7 +33,7 @@ __all__ = ["CAT_ARCHIVE", "MAX_TEAM", "ProjectEditHost", "can_post_manually", "c
 
 logger = logging.getLogger(__name__)
 
-CAT_ARCHIVE = "지난 프로젝트"
+CAT_ARCHIVE = "④ 지난 프로젝트"
 _KICKOFF_KEY = "_kickoff_msg"
 RESULT_FIELD = "결과"
 NOT_OPERATOR = "운영자만 쓸 수 있어요"

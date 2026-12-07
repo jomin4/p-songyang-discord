@@ -65,7 +65,7 @@ class FakeClassifier:
 
 async def make_bot(repo, settings, items):
     bot = RadarBot(settings, repo, [FakeCollector(items)], FakeClassifier())
-    chans = {"신규-공모전": FakeForum(), "봇-로그": FakeText(), "새-공고-알림": FakeText(),
+    chans = {"공모전-게시판": FakeForum(), "봇-로그": FakeText(), "알림": FakeText(),
              "제외된-공고": FakeText()}
 
     async def _channel(name):
@@ -75,7 +75,7 @@ async def make_bot(repo, settings, items):
     repo.kv_set("role:보안·CTF", "77")
     repo.kv_set("role:운영자", "9")
     repo.kv_set("forumtag:보안·CTF", "100")
-    repo.kv_set("ch:신규-공모전", "1")  # /설치가 끝난 상태
+    repo.kv_set("ch:공모전-게시판", "1")  # /설치가 끝난 상태
     return bot, chans
 
 
@@ -88,12 +88,12 @@ async def test_first_run_posts_backlog_thread_only(repo, settings, raw):
     raw = replace(raw, deadline=raw.deadline.replace(year=2099))
     bot, ch = await make_bot(repo, settings, [raw])
     await bot.run_and_publish()
-    forum = ch["신규-공모전"]
+    forum = ch["공모전-게시판"]
     assert len(forum.threads) == 1
     t = forum.threads[0]
     assert t["name"].startswith("첫 수집 공고 목록 (") and "/공모전 게시" in t["content"]
     assert [e.title for e in t["embeds"]] == [raw.title]
-    assert ch["새-공고-알림"].sent == []
+    assert ch["알림"].sent == []
     assert repo.get(1).status == "stored"
     assert "첫 수집" in ch["봇-로그"].sent[-1][0]
 
@@ -103,14 +103,14 @@ async def test_later_run_posts_cards_mentions_excluded(repo, settings, raw):
     seminar = replace(raw, source_url="u2", title="보안 세미나", organizer="다른곳")
     bot, ch = await make_bot(repo, settings, [raw, seminar])
     await bot.run_and_publish()
-    forum = ch["신규-공모전"]
+    forum = ch["공모전-게시판"]
     assert len(forum.threads) == 1
     t = forum.threads[0]
     assert t["applied_tags"] == [forum.available_tags[0]]
     assert t["view"].children[0].custom_id == "contest:1:join"
     c = repo.get(1)
     assert c.status == "posted" and c.forum_thread_id == 1000 and c.card_message_id == 5001
-    alert = ch["새-공고-알림"].sent
+    alert = ch["알림"].sent
     assert len(alert) == 1 and alert[0][0].startswith("<@&77> 새 공고 1건") and alert[0][1].roles
     assert ch["제외된-공고"].sent[0][0] == "보안 세미나 · Dev-Event · IT 아님"
     assert ch["봇-로그"].sent[-1][0].startswith("수집 완료 · 가져옴 2 · 신규 1 · 제외 1")
@@ -120,18 +120,18 @@ async def test_one_failed_post_does_not_stop_others(repo, settings, raw):
     repo.kv_set("first_run_done", "1")
     other = replace(raw, source_url="u2", title="CTF 대회", organizer="다른곳")
     bot, ch = await make_bot(repo, settings, [raw, other])
-    ch["신규-공모전"].fail_titles = {"2026 해커톤"}
+    ch["공모전-게시판"].fail_titles = {"2026 해커톤"}
     await bot.run_and_publish()
     assert repo.get(1).status == "ready" and repo.get(2).status == "posted"
     logs = [m for m, _ in ch["봇-로그"].sent]
     assert any("공고 #1 게시 실패" in m for m in logs)
     # 실패한 공고는 ready로 남아 다음 실행에서 다시 게시된다(멘션은 그때 한 번).
-    ch["신규-공모전"].fail_titles = set()
-    ch["새-공고-알림"].sent.clear()
+    ch["공모전-게시판"].fail_titles = set()
+    ch["알림"].sent.clear()
     bot.collectors = [FakeCollector([])]
     await bot.run_and_publish()
-    assert repo.get(1).status == "posted" and len(ch["신규-공모전"].threads) == 2
-    alert = ch["새-공고-알림"].sent
+    assert repo.get(1).status == "posted" and len(ch["공모전-게시판"].threads) == 2
+    alert = ch["알림"].sent
     assert len(alert) == 1 and "1건" in alert[0][0] and "2026 해커톤" in alert[0][0]
 
 
@@ -192,7 +192,7 @@ async def test_orphaned_ready_contest_posted_next_run(repo, settings, raw):
     await bot.run_and_publish()
     c = repo.get(cid)
     assert c.status == "posted" and c.forum_thread_id == 1000
-    assert len(ch["새-공고-알림"].sent) == 1
+    assert len(ch["알림"].sent) == 1
 
 
 async def test_stored_backlog_not_auto_posted(repo, settings, raw):
@@ -200,16 +200,16 @@ async def test_stored_backlog_not_auto_posted(repo, settings, raw):
     cid = _classified(repo, raw, "stored")
     bot, ch = await make_bot(repo, settings, [])
     await bot.run_and_publish()
-    assert repo.get(cid).status == "stored" and ch["신규-공모전"].threads == []
-    assert ch["새-공고-알림"].sent == []
+    assert repo.get(cid).status == "stored" and ch["공모전-게시판"].threads == []
+    assert ch["알림"].sent == []
 
 
 async def test_run_skipped_before_setup(repo, settings, raw):
     bot, ch = await make_bot(repo, settings, [raw])
-    repo._conn.execute("DELETE FROM kv WHERE key='ch:신규-공모전'")
+    repo._conn.execute("DELETE FROM kv WHERE key='ch:공모전-게시판'")
     await bot.run_and_publish()
     assert repo.is_first_run() and repo.recent_contests(1) == []
-    assert ch["신규-공모전"].threads == []
+    assert ch["공모전-게시판"].threads == []
 
 
 async def test_publish_manually_concurrent_posts_once(repo, settings, raw):
@@ -218,7 +218,7 @@ async def test_publish_manually_concurrent_posts_once(repo, settings, raw):
     repo.kv_set("first_run_done", "1")
     cid = _classified(repo, raw, "stored")
     bot, ch = await make_bot(repo, settings, [])
-    forum = ch["신규-공모전"]
+    forum = ch["공모전-게시판"]
     real = forum.create_thread
 
     async def slow(**kw):
@@ -228,7 +228,7 @@ async def test_publish_manually_concurrent_posts_once(repo, settings, raw):
     forum.create_thread = slow
     results = await asyncio.gather(bot.publish_manually(cid), bot.publish_manually(cid))
     assert sorted(results) == [False, True]
-    assert len(forum.threads) == 1 and len(ch["새-공고-알림"].sent) == 1
+    assert len(forum.threads) == 1 and len(ch["알림"].sent) == 1
     assert repo.get(cid).status == "posted"
 
 
@@ -237,7 +237,7 @@ async def test_post_backlog_sends_embeds_without_mentions(repo, settings, raw):
     items = [replace(raw, source_url=f"u{i}", title=f"공고 {i}") for i in range(12)]
     bot, ch = await make_bot(repo, settings, items)
     await bot.run_and_publish()
-    t = ch["신규-공모전"].threads[0]
+    t = ch["공모전-게시판"].threads[0]
     assert len(t["embeds"]) == 10 and t["allowed_mentions"].everyone is False
     assert t["allowed_mentions"].users is False and t["allowed_mentions"].roles is False
     more = t["thread"].posts
@@ -253,7 +253,7 @@ async def test_post_backlog_falls_back_to_text_when_embeds_rejected(repo, settin
     raw = replace(raw, deadline=raw.deadline.replace(year=2099))
     items = [replace(raw, source_url=f"u{i}", title=f"공고 {i}") for i in range(12)]
     bot, ch = await make_bot(repo, settings, items)
-    forum = ch["신규-공모전"]
+    forum = ch["공모전-게시판"]
     real_create = forum.create_thread
     calls: list[dict] = []
 
@@ -281,7 +281,7 @@ async def test_post_backlog_attaches_placeholders(repo, settings, raw):
     items = [replace(raw, source_url=f"u{i}", title=f"공고 {i}") for i in range(12)]
     bot, ch = await make_bot(repo, settings, items)
     await bot.run_and_publish()
-    t = ch["신규-공모전"].threads[0]
+    t = ch["공모전-게시판"].threads[0]
     assert [f.filename for f in t["files"]] == ["security.png"]
     more = t["thread"].posts
     assert [f.filename for f in more[0]["files"]] == ["security.png"]
@@ -291,7 +291,7 @@ async def test_post_backlog_attaches_placeholders(repo, settings, raw):
 async def test_post_backlog_fallback_sends_no_files(repo, settings, raw):
     raw = replace(raw, deadline=raw.deadline.replace(year=2099))
     bot, ch = await make_bot(repo, settings, [raw])
-    forum = ch["신규-공모전"]
+    forum = ch["공모전-게시판"]
     real = forum.create_thread
     calls: list[dict] = []
 
@@ -312,6 +312,6 @@ async def test_post_contest_attaches_placeholder_only_without_image(repo, settin
                     image_url="https://x.test/p.png")
     bot, ch = await make_bot(repo, settings, [raw, other])
     await bot.run_and_publish()
-    by_name = {t["name"].split("] ")[1]: t for t in ch["신규-공모전"].threads}
+    by_name = {t["name"].split("] ")[1]: t for t in ch["공모전-게시판"].threads}
     assert by_name["2026 해커톤"]["file"].filename == "security.png"
     assert "file" not in by_name["CTF 대회"]

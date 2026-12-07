@@ -24,8 +24,8 @@ from contest_radar.models import Contest, effective_deadline
 logger = logging.getLogger(__name__)
 
 CH_LOG = "봇-로그"
-CH_REMIND = "마감-임박"
-CH_DIGEST = "주간-다이제스트"
+CH_REMIND = "알림"
+CH_DIGEST = "알림"
 QUIET_WEEK = "이번 주는 조용하네요"
 _WEEKDAYS = "월화수목금토일"
 
