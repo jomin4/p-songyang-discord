@@ -218,7 +218,7 @@ async def test_contest_list_command_requires_operator(fake_bot):
     cmd = _cmd(project_cmds.make_contest_group(fake_bot), "목록").callback
     it = _it(1, operator=False)
     await cmd(it)
-    assert it.response.sent == [(project_cmds.NOT_OPERATOR, {"ephemeral": True})] and calls == []
+    assert it.response.sent == [(project_cmds.NOT_OPERATOR_MSG, {"ephemeral": True})] and calls == []
 
     ok = _it(1)
     await cmd(ok)

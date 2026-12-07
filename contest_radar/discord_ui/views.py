@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
 from datetime import date
 from typing import Any, Literal, Protocol, cast
 
@@ -21,7 +20,7 @@ from contest_radar.discord_ui.schedule import (
     ProjectDates,
     parse_modal_dates,
 )
-from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE
+from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE, is_operator  # is_operator: 재공개
 from contest_radar.models import Contest, effective_deadline
 
 logger = logging.getLogger(__name__)
@@ -48,11 +47,6 @@ def parse_custom_id(cid: str) -> tuple[int, Action] | None:
     if m is None:
         return None
     return int(m["id"]), cast(Action, m["action"])
-
-
-def is_operator(member_role_ids: Iterable[int], operator_role_id: int | str | None) -> bool:
-    """`operator_role_id`는 운영자 역할 ID(kv `role:운영자`의 문자열 값도 받는다)."""
-    return operator_role_id is not None and int(operator_role_id) in set(member_role_ids)
 
 
 # --- 응답(참여 희망/거절) ---

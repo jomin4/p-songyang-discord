@@ -8,17 +8,18 @@ from contest_radar.discord_ui.setup_cmd import (
     RENAMES,
     SERVER_LAYOUT,
     CategorySpec,
-    CleanupItem,
-    CleanupItem,
     ChannelSpec,
+    CleanupItem,
     Rename,
     SetupResult,
+    cleanup_prompt,
     forum_tags_plan,
     merge_overwrites,
-    plan_cleanup,
     overwrites_for,
+    plan_cleanup,
     plan_order,
     plan_renames,
+    plan_reorder,
     plan_setup,
     setup_reply,
 )
@@ -260,6 +261,7 @@ def test_guide_text_korean_and_short():
     assert len(GUIDE_TEXT) <= 2000
     for s in ("/알림설정", "/공모전 게시", "①", "②", "③", "④", "공모전-게시판", "알림"):
         assert s in GUIDE_TEXT
+    assert "해커톤, 보안·CTF, 게임, 웹·앱, AI·데이터" in GUIDE_TEXT
 
 
 def test_tag_labels_still_first_in_forum_tags():
@@ -300,6 +302,62 @@ def test_plan_cleanup_candidates():
     assert all(isinstance(i, CleanupItem) and i.label for i in got)
     assert plan_cleanup([], [], [(31, "첫 수집 공고 목록")], 31) == []
     assert [i.id for i in plan_cleanup([], [], [(31, "첫 수집 공고 목록")], None)] == [31]
+
+
+def test_plan_cleanup_category_holding_only_candidates_goes_same_pass():
+    channels = [(3, "voice", "일반", 11), (4, "text", "마감-임박", 12), (5, "text", "채팅", 12),
+                (6, "voice", "회의실", 14)]
+    categories = [(11, "음성 채널", 1),   # 자식이 지워질 `일반`뿐
+                  (12, "채팅 채널", 2),   # 후보 아닌 자식 `채팅`이 남음
+                  (14, "③ 참가·진행", 1)]  # 레이아웃 이름
+    got = plan_cleanup(channels, categories, [], None)
+    assert {(i.kind, i.id) for i in got} == {("channel", 3), ("channel", 4), ("category", 11)}
+
+
+def test_plan_cleanup_thread_label_has_mention_to_tell_twins_apart():
+    got = plan_cleanup([], [], [(30, "첫 수집 공고 목록 (12-06)"), (31, "첫 수집 공고 목록 (12-06)")],
+                       None)
+    assert [i.label for i in got] == [f"스레드 첫 수집 공고 목록 (12-06) <#{n}>" for n in (30, 31)]
+
+
+# --- 위치 변경 최소화 ---
+
+def test_plan_reorder_sends_only_changed_entries():
+    members = [(1, 0, 10), (2, 1, 10), (3, 2, 10), (4, 3, 11)]  # (id, position, category)
+    # 이미 목표 상태 -> 아무것도 보내지 않는다
+    assert plan_reorder(members, [1, 2, 3, 4], {1: 10, 2: 10, 3: 10, 4: 11}) == []
+    # 3과 4만 자리를 바꾼다 -> 1·2는 빠진다
+    assert plan_reorder(members, [1, 2, 4, 3], {}) == [
+        {"id": 4, "position": 2}, {"id": 3, "position": 3}]
+    # 순서는 맞고 카테고리만 옮길 항목
+    out = plan_reorder(members, [1, 2, 3, 4], {2: 11})
+    assert out == [{"id": 2, "position": 1, "parent_id": 11, "lock_permissions": False}]
+
+
+def test_plan_reorder_result_is_target_order_even_with_gappy_positions():
+    members = [(1, 0, 10), (2, 5, 10), (3, 6, 10)]
+    target = [3, 1, 2]
+    pos = {cid: p for cid, p, _ in members}
+    for e in plan_reorder(members, target, {}):
+        pos[e["id"]] = e["position"]
+    assert sorted(pos, key=lambda c: pos[c]) == target
+
+
+# --- /정리 확인 메시지 ---
+
+def test_cleanup_prompt_short_list_shows_all():
+    items = [CleanupItem("channel", i, f"채널 #{i}") for i in range(3)]
+    shown, text = cleanup_prompt(items)
+    assert shown == items and "아래 3개" in text and "외 " not in text
+
+
+def test_cleanup_prompt_caps_shown_items_and_says_how_many_remain():
+    items = [CleanupItem("channel", i, "채널 #" + "가" * 40) for i in range(100)]
+    shown, text = cleanup_prompt(items)
+    assert len(text) <= 2000 and 0 < len(shown) < 100
+    assert shown == items[:len(shown)]
+    assert f"아래 {len(shown)}개" in text and f"외 {100 - len(shown)}개는 다음 /정리에서" in text
+    assert text.count("\n- ") == len(shown)
 
 
 # --- 정리 버튼 ---
@@ -359,3 +417,121 @@ async def test_cleanup_button_rechecks_operator_and_deletes_only_candidates(repo
     assert objs[("channel", 1)].deleted and objs[("category", 3)].deleted
     assert not objs[("channel", 99)].deleted
     assert "2개를 지웠어요" in ok.followup.sent[0] and "스레드 옛" in ok.followup.sent[0]
+
+
+def _cleanup_inter(roles):
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        user=SimpleNamespace(roles=[SimpleNamespace(id=r) for r in roles]),
+        guild=SimpleNamespace(), response=_CleanDefer(), followup=_CleanFollowKw())
+
+
+class _CleanDefer(_CleanResp):
+    async def defer(self, **kw):
+        pass
+
+
+class _CleanFollowKw:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, content, **kw):
+        self.sent.append((content, kw))
+
+
+async def test_cleanup_command_gather_failure_sends_ephemeral_error(repo, monkeypatch):
+    from contest_radar.discord_ui import setup_cmd
+    repo.kv_set("role:운영자", "9")
+
+    async def boom(*a, **k):
+        raise RuntimeError("api down")
+
+    monkeypatch.setattr(setup_cmd, "gather_cleanup", boom)
+    cmd = setup_cmd.make_cleanup_command(repo)
+    it = _cleanup_inter([9])
+    await cmd.callback(it)
+    (text, kw), = it.followup.sent
+    assert text == setup_cmd.CLEANUP_GATHER_FAILED and kw["ephemeral"] is True
+
+
+async def test_cleanup_command_button_deletes_only_shown_items(repo, monkeypatch):
+    from contest_radar.discord_ui import setup_cmd
+    repo.kv_set("role:운영자", "9")
+    items = [CleanupItem("channel", i, "채널 #" + "가" * 40) for i in range(100)]
+    objs = {("channel", i): _DelObj() for i in range(100)}
+
+    async def fake(*a, **k):
+        return items, objs
+
+    monkeypatch.setattr(setup_cmd, "gather_cleanup", fake)
+    cmd = setup_cmd.make_cleanup_command(repo)
+    it = _cleanup_inter([9])
+    await cmd.callback(it)
+    (text, kw), = it.followup.sent
+    view = kw["view"]
+    assert len(text) <= 2000 and "다음 /정리에서" in text
+    assert view.items == items[:len(view.items)] and 0 < len(view.items) < 100
+    ok = _cleanup_inter([9])
+    await view.children[0].callback(ok)
+    assert sum(o.deleted for o in objs.values()) == len(view.items)
+
+
+# --- 안내글 고정 ---
+
+class _GuideMsg:
+    def __init__(self, pinned, content):
+        self.id, self.pinned, self.content = 7, pinned, content
+        self.pins, self.edits = 0, 0
+
+    async def edit(self, content):
+        self.edits += 1
+        self.content = content
+
+    async def pin(self, **kw):
+        self.pins += 1
+
+
+def _guide_channel(msg):
+    class FakeText(discord.TextChannel):
+        def __init__(self):  # noqa: PLW0231
+            self.sent = []
+
+        async def fetch_message(self, mid):
+            return msg
+
+        async def send(self, content, **kw):
+            m = _GuideMsg(False, content)
+            self.sent.append(m)
+            return m
+
+    return FakeText()
+
+
+async def test_guide_pinned_on_retry_when_found_message_is_unpinned(repo, monkeypatch):
+    from contest_radar.discord_ui import setup_cmd
+    msg = _GuideMsg(False, GUIDE_TEXT)  # 지난번 고정 실패로 남은 글
+    repo.kv_set(setup_cmd.GUIDE_MSG_KEY, "7")
+    ch = _guide_channel(msg)
+    monkeypatch.setattr(setup_cmd, "_find", lambda *a, **k: ch)
+    result = SetupResult()
+    await setup_cmd._post_guide(None, repo, {}, result)
+    assert msg.pins == 1 and msg.edits == 0 and not result.failed
+
+
+async def test_guide_already_pinned_is_untouched(repo, monkeypatch):
+    from contest_radar.discord_ui import setup_cmd
+    msg = _GuideMsg(True, GUIDE_TEXT)
+    repo.kv_set(setup_cmd.GUIDE_MSG_KEY, "7")
+    ch = _guide_channel(msg)
+    monkeypatch.setattr(setup_cmd, "_find", lambda *a, **k: ch)
+    result = SetupResult()
+    await setup_cmd._post_guide(None, repo, {}, result)
+    assert msg.pins == 0 and not result.changed
+
+
+async def test_guide_new_post_is_pinned(repo, monkeypatch):
+    from contest_radar.discord_ui import setup_cmd
+    ch = _guide_channel(None)
+    monkeypatch.setattr(setup_cmd, "_find", lambda *a, **k: ch)
+    await setup_cmd._post_guide(None, repo, {}, SetupResult())
+    assert ch.sent[0].pins == 1 and repo.kv_get(setup_cmd.GUIDE_MSG_KEY) == "7"

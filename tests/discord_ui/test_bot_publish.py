@@ -330,3 +330,44 @@ async def test_post_backlog_list_records_thread(repo, settings, raw):
     t = ch["공모전-게시판"].threads[0]
     assert tid == t["thread"].id and repo.kv_get("backlog_thread") == str(tid)
     assert t["allowed_mentions"].roles is False
+
+
+async def test_post_backlog_list_records_thread_before_remaining_posts(repo, settings, raw):
+    from datetime import date
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    for i in range(12):
+        _classified(repo, raw, "stored", source_url=f"u{i}", title=f"공고 {i}")
+    bot, ch = await make_bot(repo, settings, [])
+    forum = ch["공모전-게시판"]
+    real = forum.create_thread
+
+    async def create(*, name, **kw):
+        res = await real(name=name, **kw)
+
+        async def broken(*a, **k):
+            raise RuntimeError("send down")
+
+        res.thread.send = broken
+        return res
+
+    forum.create_thread = create
+    try:
+        await bot.post_backlog_list(date(2026, 12, 7))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected failure")
+    assert repo.kv_get("backlog_thread") == str(forum.threads[0]["thread"].id)
+
+
+async def test_post_contest_tags_deadline_soon_immediately(repo, settings, raw):
+    from datetime import timedelta
+
+    from contest_radar.core.dates import today_kst
+    repo.kv_set("first_run_done", "1")
+    repo.kv_set("forumtag:마감임박", "200")
+    cid = _classified(repo, raw, "ready", deadline=today_kst() + timedelta(days=2))
+    bot, ch = await make_bot(repo, settings, [])
+    assert await bot.post_contest(cid)
+    tags = ch["공모전-게시판"].threads[0]["applied_tags"]
+    assert {t.id for t in tags} == {100, 200}

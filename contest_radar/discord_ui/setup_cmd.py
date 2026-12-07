@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -225,7 +225,9 @@ def forum_tags_plan(existing: Sequence[tuple[str, str | None]], wanted: Sequence
     return out if changed else None
 
 
-GUIDE_TEXT = """\
+_ALERT_FIELDS = ", ".join(TAG_ROLE.values())  # 이름에 "·"가 있어 쉼표로 구분한다
+
+GUIDE_TEXT = f"""\
 **공모전 레이더 사용 안내**
 
 **① 시작하기** — 이 #안내 글과 #공지를 먼저 읽어 주세요.
@@ -233,7 +235,7 @@ GUIDE_TEXT = """\
 **② 공모전 찾기** — 봇이 IT 공모전을 모아 #공모전-게시판에 카드로 올려요. \
 태그(분야·지역·방식·마감임박·참가확정)로 골라 볼 수 있어요.
 관심 분야 새 공고는 #알림에서 멘션으로 알려 드려요. \
-`/알림설정`으로 받고 싶은 분야(해커톤·보안·CTF·게임·웹·앱·AI·데이터)를 고르세요. \
+`/알림설정`으로 받고 싶은 분야({_ALERT_FIELDS})를 고르세요. \
 마감 리마인드와 주간 다이제스트도 #알림에 올라와요.
 
 **③ 참가·진행** — 카드 아래 **참여 희망**(참가) / **거절**(불참) 버튼으로 의사를 남겨 주세요. \
@@ -379,6 +381,29 @@ async def _execute(guild: discord.Guild, a: SetupAction, created: Created) -> No
     created[(a.kind, a.name)] = obj
 
 
+_BUCKET_LABEL = {"category": "카테고리 순서", "text": "채널 순서", "voice": "음성 채널 순서"}
+
+
+def plan_reorder(members: Sequence[tuple[int, int, int | None]], target: Sequence[int],
+                 want_parent: Mapping[int, int]) -> list[dict[str, Any]]:
+    """묶음 일괄 위치 변경에 실을 항목만. `members`=지금 (id, position, 카테고리 id),
+    `target`=목표 순서(인덱스가 곧 목표 position), `want_parent`=옮길 카테고리.
+    position이 이미 목표 인덱스이고 카테고리도 맞는 항목은 뺀다(그런 항목은 그대로 두면 목표 순서가
+    된다). 하나라도 권한이 없는 채널이 있어도 바뀔 것 없는 채널 때문에 전체가 막히지 않는다."""
+    cur = {cid: (pos, parent) for cid, pos, parent in members}
+    out: list[dict[str, Any]] = []
+    for idx, cid in enumerate(target):
+        pos, parent = cur[cid]
+        moved = cid in want_parent and parent != want_parent[cid]
+        if not moved and pos == idx:
+            continue
+        d: dict[str, Any] = {"id": cid, "position": idx}
+        if moved:
+            d.update(parent_id=want_parent[cid], lock_permissions=False)
+        out.append(d)
+    return out
+
+
 def _bucket(ch: Any) -> str:
     if isinstance(ch, discord.CategoryChannel):
         return "category"
@@ -415,21 +440,18 @@ async def _arrange(guild: discord.Guild, created: Created, result: SetupResult) 
                  if c.id in want_parent and c.category_id != want_parent[c.id]]
         if order is None and not moves:
             continue
-        payload = []
-        for pos, cid in enumerate(order or current):
-            d: dict[str, Any] = {"id": cid, "position": pos}
-            if cid in moves:
-                d.update(parent_id=want_parent[cid], lock_permissions=False)
-            payload.append(d)
+        payload = plan_reorder([(c.id, c.position, c.category_id) for c in members],
+                               order or current, want_parent)
+        if not payload:
+            continue
         try:
             await guild._state.http.bulk_channel_update(guild.id, payload, reason=_REASON)
         except discord.HTTPException:
-            _fail(result, f"{bucket} 위치 정리")
+            _fail(result, _BUCKET_LABEL[bucket])
             continue
         result.moved += [names[cid] for cid in moves]
         if order is not None:
-            result.moved.append({"category": "카테고리 순서", "text": "채널 순서",
-                                 "voice": "음성 채널 순서"}[bucket])
+            result.moved.append(_BUCKET_LABEL[bucket])
 
 
 async def _apply_permissions(guild: discord.Guild, created: Created,
@@ -519,19 +541,21 @@ async def _post_guide(guild: discord.Guild, repo: Repo, created: Created,
                 msg = await ch.fetch_message(int(raw))
             except discord.NotFound:
                 msg = None
-        if msg is not None:
-            if msg.content != GUIDE_TEXT:
-                await msg.edit(content=GUIDE_TEXT)
-                result.updated.append("안내글")
-            return
-        msg = await ch.send(GUIDE_TEXT, allowed_mentions=discord.AllowedMentions.none())
-        repo.kv_set(GUIDE_MSG_KEY, str(msg.id))
-        result.updated.append("안내글")
+        if msg is None:
+            msg = await ch.send(GUIDE_TEXT, allowed_mentions=discord.AllowedMentions.none())
+            repo.kv_set(GUIDE_MSG_KEY, str(msg.id))
+            result.updated.append("안내글")
+        elif msg.content != GUIDE_TEXT:
+            await msg.edit(content=GUIDE_TEXT)
+            result.updated.append("안내글")
     except discord.HTTPException:
         _fail(result, "안내글")
         return
-    try:
+    if msg.pinned:
+        return
+    try:  # 고정 실패는 다음 /설치에서 다시 시도한다(찾은 글이 고정 안 됐으면 항상)
         await msg.pin(reason=_REASON)
+        result.updated.append("안내글 고정")
     except discord.HTTPException:
         _fail(result, "안내글 고정")
 
@@ -675,6 +699,7 @@ OLD_BACKLOG_PREFIX = "첫 수집 공고 목록"
 BACKLOG_THREAD_KEY = "backlog_thread"
 NOT_OPERATOR_MSG = "운영자만 쓸 수 있어요"
 NOTHING_TO_CLEAN = "정리할 것이 없어요."
+CLEANUP_GATHER_FAILED = "정리 후보를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."
 _KIND_LABEL = {"channel": "채널", "category": "카테고리", "thread": "스레드"}
 
 
@@ -690,26 +715,30 @@ def plan_cleanup(channels: Sequence[tuple[int, str, str, int | None]],
                  threads: Sequence[tuple[int, str]],
                  backlog_thread_id: int | None) -> list[CleanupItem]:
     """삭제 후보. channels=(id, 종류 text/voice/forum, 이름, 부모 카테고리 id),
-    categories=(id, 이름, 자식 수), threads=포럼 스레드 (id, 이름). 새 레이아웃 이름과
+    categories=(id, 이름, 자식 수; 지워질 후보 자식은 뺀다), threads=포럼 스레드 (id, 이름). 새 레이아웃 이름과
     `backlog_thread_id`는 후보가 아니다."""
     layout_categories = {c.name for c in SERVER_LAYOUT.categories}
     out: list[CleanupItem] = []
-    for cid, kind, name, _parent in channels:
+    doomed_children: dict[int, int] = {}  # 카테고리 id -> 같이 지울 자식 수
+    for cid, kind, name, parent in channels:
         if (kind == "text" and name in OLD_TEXT_CHANNELS) or (
                 kind == "voice" and name in OLD_VOICE_CHANNELS):
             out.append(CleanupItem("channel", cid, f"채널 #{name}" if kind == "text"
                                    else f"음성 채널 {name}"))
+            if parent is not None:
+                doomed_children[parent] = doomed_children.get(parent, 0) + 1
     for cid, name, children in categories:
-        if children == 0 and name not in layout_categories:
+        # 자식이 모두 같이 지워질 후보뿐이면 같은 번에 비게 되므로 후보다.
+        if children - doomed_children.get(cid, 0) <= 0 and name not in layout_categories:
             out.append(CleanupItem("category", cid, f"빈 카테고리 {name}"))
     for tid, name in threads:
         if name.startswith(OLD_BACKLOG_PREFIX) and tid != backlog_thread_id:
-            out.append(CleanupItem("thread", tid, f"스레드 {name}"))
+            out.append(CleanupItem("thread", tid, f"스레드 {name} <#{tid}>"))
     return out
 
 
-def is_operator(member_role_ids: Any, operator_role_id: int | str | None) -> bool:
-    # views.py가 이 모듈을 import하므로(순환) 같은 규칙을 여기 둔다.
+def is_operator(member_role_ids: Iterable[int], operator_role_id: int | str | None) -> bool:
+    """운영자 판별의 유일한 정의. `operator_role_id`는 kv `role:운영자`의 문자열 값도 받는다."""
     return operator_role_id is not None and int(operator_role_id) in set(member_role_ids)
 
 
@@ -757,6 +786,35 @@ class _CleanupView(discord.ui.View):
         await interaction.response.edit_message(content="지우는 중이에요...", view=None)
         deleted, failed = await run_cleanup(self.items, self.objs)
         await interaction.followup.send(cleanup_reply(deleted, failed), ephemeral=True)
+
+
+CLEANUP_LIMIT = 2000
+
+
+def cleanup_prompt(items: Sequence[CleanupItem]) -> tuple[list[CleanupItem], str]:
+    """확인 메시지와 그 안에 실제로 보이는 항목. 목록이 메시지 한도를 넘으면 보이는 만큼만
+    돌려주고(버튼도 이것만 지운다) 나머지 개수를 알린다."""
+    def head(n: int) -> str:
+        return f"아래 {n}개를 지울까요? 삭제하면 되돌릴 수 없어요."
+
+    def more(rest: int) -> str:
+        return f"\n외 {rest}개는 다음 /정리에서"
+
+    full = "\n".join([head(len(items)), *(f"- {i.label}" for i in items)])
+    if len(full) <= CLEANUP_LIMIT:
+        return list(items), full
+    shown: list[CleanupItem] = []
+    lines: list[str] = []
+    while len(shown) < len(items):
+        line = f"- {items[len(shown)].label}"
+        n = len(shown) + 1
+        used = len(head(n)) + sum(len(x) + 1 for x in lines) + len(line) + 1
+        if used + len(more(len(items) - n)) > CLEANUP_LIMIT:
+            break
+        shown.append(items[len(shown)])
+        lines.append(line)
+    text = "\n".join([head(len(shown)), *lines]) + more(len(items) - len(shown))
+    return shown, text
 
 
 def _channel_kind(ch: Any) -> str | None:
@@ -807,13 +865,17 @@ def make_cleanup_command(repo: Repo) -> app_commands.Command:
             return
         assert interaction.guild is not None
         await interaction.response.defer(ephemeral=True, thinking=True)
-        items, objs = await gather_cleanup(interaction.guild, repo)
+        try:
+            items, objs = await gather_cleanup(interaction.guild, repo)
+        except Exception:
+            logger.exception("/정리 후보 수집 실패")
+            await interaction.followup.send(CLEANUP_GATHER_FAILED, ephemeral=True)
+            return
         if not items:
             await interaction.followup.send(NOTHING_TO_CLEAN, ephemeral=True)
             return
-        body = "\n".join(f"- {i.label}" for i in items)
-        text = f"아래 {len(items)}개를 지울까요? 삭제하면 되돌릴 수 없어요.\n{body}"
-        await interaction.followup.send(text[:2000], view=_CleanupView(repo, items, objs),
+        shown, text = cleanup_prompt(items)
+        await interaction.followup.send(text, view=_CleanupView(repo, shown, objs),
                                         ephemeral=True)
 
     return cleanup

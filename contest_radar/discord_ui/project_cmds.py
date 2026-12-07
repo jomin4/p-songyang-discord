@@ -23,8 +23,8 @@ from contest_radar.discord_ui.projects import (
     refresh_schedule_board,
 )
 from contest_radar.discord_ui.schedule import ProjectDates
-from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE
-from contest_radar.discord_ui.views import MAX_TEAM, contest_view, is_operator
+from contest_radar.discord_ui.setup_cmd import NOT_OPERATOR_MSG, OPERATOR_ROLE, is_operator
+from contest_radar.discord_ui.views import MAX_TEAM, contest_view
 from contest_radar.models import Contest
 
 __all__ = ["CAT_ARCHIVE", "MAX_TEAM", "ProjectEditHost", "can_post_manually", "change_members",
@@ -36,7 +36,6 @@ logger = logging.getLogger(__name__)
 CAT_ARCHIVE = "④ 지난 프로젝트"
 _KICKOFF_KEY = "_kickoff_msg"
 RESULT_FIELD = "결과"
-NOT_OPERATOR = "운영자만 쓸 수 있어요"
 NOT_PROJECT = "프로젝트 채널 안에서만 쓸 수 있어요"
 ALREADY_CLOSED = "이미 종료된 프로젝트예요"
 
@@ -152,7 +151,7 @@ def _check(bot: Any, interaction: discord.Interaction) -> tuple[Project | None, 
     """(프로젝트, 거절 사유). 운영자가 아니거나 프로젝트 채널이 아니면 사유를 돌려준다."""
     roles = [r.id for r in getattr(interaction.user, "roles", [])]
     if not is_operator(roles, bot.repo.kv_get(f"role:{OPERATOR_ROLE}")):
-        return None, NOT_OPERATOR
+        return None, NOT_OPERATOR_MSG
     p = (bot.repo.get_project_by_channel(interaction.channel_id)
          if interaction.channel_id else None)
     if p is None:
@@ -272,7 +271,7 @@ def make_contest_group(bot: Any) -> app_commands.Group:
     async def post(interaction: discord.Interaction, id: int) -> None:
         roles = [r.id for r in getattr(interaction.user, "roles", [])]
         if not is_operator(roles, bot.repo.kv_get(f"role:{OPERATOR_ROLE}")):
-            await interaction.response.send_message(NOT_OPERATOR, ephemeral=True)
+            await interaction.response.send_message(NOT_OPERATOR_MSG, ephemeral=True)
             return
         try:
             c = bot.repo.get(id)
@@ -301,7 +300,7 @@ def make_contest_group(bot: Any) -> app_commands.Group:
     async def relist(interaction: discord.Interaction) -> None:
         roles = [r.id for r in getattr(interaction.user, "roles", [])]
         if not is_operator(roles, bot.repo.kv_get(f"role:{OPERATOR_ROLE}")):
-            await interaction.response.send_message(NOT_OPERATOR, ephemeral=True)
+            await interaction.response.send_message(NOT_OPERATOR_MSG, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:

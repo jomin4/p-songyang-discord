@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import date, datetime
@@ -305,7 +306,9 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             if c.forum_thread_id is not None or c.status not in POSTABLE_STATUSES:
                 return False
             forum: discord.ForumChannel = await self._channel(FORUM_NAME)
-            wanted = set(forum_tag_ids(forum_tag_names(c, today_kst()), self.repo))
+            # 게시 직후 상태(posted)를 기준으로 태그를 정한다 -> 마감 3일 이내면 바로 마감임박.
+            wanted = set(forum_tag_ids(
+                forum_tag_names(dataclasses.replace(c, status="posted"), today_kst()), self.repo))
             tags = [t for t in forum.available_tags if t.id in wanted]
             embed = build_contest_embed(c, self.repo.responses(contest_id), today_kst())
             files = card_files(c)  # 포스터가 없으면 예시 이미지를 첨부한다
@@ -369,6 +372,8 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             posted = await forum.create_thread(
                 name=backlog_title(today), content=first.fallback,
                 allowed_mentions=_NO_MENTIONS)
+        # 나머지 글 전송이 실패해도 스레드를 잃지 않게 만들자마자 기록한다(옛 목록 정리 구분용).
+        self.repo.kv_set("backlog_thread", str(posted.thread.id))
         for post in posts[1:]:
             try:
                 await posted.thread.send(content=post.content, embeds=post.embeds,
@@ -379,7 +384,6 @@ class RadarBot(DiscordProjectOps, commands.Bot):
                 logger.warning("백로그 임베드 전송 실패, 텍스트로 다시 시도")
                 await posted.thread.send(content=post.fallback,
                                          allowed_mentions=_NO_MENTIONS)
-        self.repo.kv_set("backlog_thread", str(posted.thread.id))
         return posted.thread.id
 
     async def _post_new(self) -> None:
