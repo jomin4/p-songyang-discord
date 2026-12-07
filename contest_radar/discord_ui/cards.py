@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import NamedTuple
 
 import discord
@@ -30,6 +31,31 @@ SOURCE_NAMES = {
 FORMAT_LABELS = {"online": "온라인", "offline": "오프라인", "hybrid": "온·오프라인"}
 EMBED_TOTAL = 6000
 MSG_LIMIT = 2000
+PLACEHOLDER_DIR = Path(__file__).resolve().parent.parent / "assets" / "placeholders"
+
+
+def placeholder_name(c: Contest) -> str | None:
+    """포스터 이미지가 없을 때 쓰는 예시 이미지 파일 이름(있으면 None)."""
+    if c.image_url:
+        return None
+    tags = c.classification.tags if c.classification else []
+    return f"{tags[0].value}.png" if tags else "etc.png"
+
+
+def placeholder_file(name: str) -> discord.File:
+    """호출마다 새 객체를 만든다(File은 한 번만 보낼 수 있다)."""
+    return discord.File(PLACEHOLDER_DIR / name, filename=name)
+
+
+def card_files(c: Contest) -> list[discord.File]:
+    """카드 게시·편집 때 함께 보낼 첨부(예시 이미지가 필요 없으면 빈 목록)."""
+    name = placeholder_name(c)
+    return [placeholder_file(name)] if name else []
+
+
+def _set_thumbnail(embed: discord.Embed, c: Contest) -> None:
+    name = placeholder_name(c)
+    embed.set_thumbnail(url=c.image_url if name is None else f"attachment://{name}")
 
 
 def _fmt_date(d: date | None) -> str:
@@ -80,8 +106,7 @@ def _build(c: Contest, responses: list[Response], today: date, channel_id: int |
         embed.add_field(name="인기", value=val(c.popularity), inline=True)
     if c.location:
         embed.add_field(name="장소", value=val(c.location), inline=True)
-    if c.image_url:
-        embed.set_thumbnail(url=c.image_url)
+    _set_thumbnail(embed, c)
 
     joined = [r for r in responses if r.choice == "join"]
     lines = [f"<@{r.user_id}> ({r.role})" if r.role else f"<@{r.user_id}>" for r in joined]
@@ -156,10 +181,10 @@ class BacklogPost(NamedTuple):
     content: str | None
     embeds: list[discord.Embed]
     fallback: str | None = None  # 임베드가 거절될 때 대신 보내는 한 줄 텍스트 형식
+    files: tuple[str, ...] = ()  # 이 글의 카드들이 쓰는 예시 이미지 이름(중복 없음, 등장 순서)
 
 
 CARDS_PER_POST = 10
-CARD_LIMIT = 20
 BACKLOG_HEADER = "관심 있는 공고는 `/공모전 게시 <id>`로 카드를 올릴 수 있어요."
 
 
@@ -181,8 +206,7 @@ def build_poster_card(c: Contest, today: date) -> discord.Embed:
     )
     source = SOURCE_NAMES.get(c.source, c.source)
     embed.set_author(name=truncate(f"{TAG_LABELS[tags[0]]} · {source}" if tags else source, 256))
-    if c.image_url:
-        embed.set_thumbnail(url=c.image_url)
+    _set_thumbnail(embed, c)
     embed.set_footer(text=f"적합도 {_fit(c)} · #{c.id} · /공모전 게시 {c.id}")
     return embed
 
@@ -200,28 +224,25 @@ def build_backlog_posts(contests: list[Contest], today: date, min_days: int) -> 
     keep.sort(key=_fit, reverse=True)
     if not keep:
         return [BacklogPost(BACKLOG_HEADER, [])]
-    groups: list[list[discord.Embed]] = []
-    lines: list[list[str]] = []
-    cur: list[discord.Embed] = []
-    cur_lines: list[str] = []
+    # 모든 공고를 카드로. 글당 10장·합계 6000자를 넘으면 새 글로 나눈다.
+    groups: list[tuple[list[discord.Embed], list[str], list[str]]] = []
+    cur: tuple[list[discord.Embed], list[str], list[str]] = ([], [], [])
     total = 0
-    for c in keep[:CARD_LIMIT]:
+    for c in keep:
         card = build_poster_card(c, today)
-        if cur and (len(cur) >= CARDS_PER_POST or total + len(card) > EMBED_TOTAL):
+        if cur[0] and (len(cur[0]) >= CARDS_PER_POST or total + len(card) > EMBED_TOTAL):
             groups.append(cur)
-            lines.append(cur_lines)
-            cur, cur_lines, total = [], [], 0
-        cur.append(card)
-        cur_lines.append(_list_line(c, today))
+            cur, total = ([], [], []), 0
+        cur[0].append(card)
+        cur[1].append(_list_line(c, today))
+        if (name := placeholder_name(c)) and name not in cur[2]:
+            cur[2].append(name)
         total += len(card)
     groups.append(cur)
-    lines.append(cur_lines)
-    posts = [BacklogPost(BACKLOG_HEADER if i == 0 else None, g,
-                         truncate("\n".join(([BACKLOG_HEADER] if i == 0 else []) + ls), MSG_LIMIT))
-             for i, (g, ls) in enumerate(zip(groups, lines))]
-    rest = [_list_line(c, today) for c in keep[CARD_LIMIT:]]
-    posts += [BacklogPost(text, []) for text in chunk_text(rest)]
-    return posts
+    return [BacklogPost(BACKLOG_HEADER if i == 0 else None, embeds,
+                        truncate("\n".join(([BACKLOG_HEADER] if i == 0 else []) + ls), MSG_LIMIT),
+                        tuple(names))
+            for i, (embeds, ls, names) in enumerate(groups)]
 
 
 def build_mention_batches(contests: list[Contest], role_ids: dict[Tag, int], min_fit: int) -> list[str]:

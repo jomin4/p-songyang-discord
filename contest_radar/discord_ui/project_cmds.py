@@ -15,7 +15,7 @@ from discord import app_commands
 from contest_radar.core.dates import KST
 from contest_radar.core.text import truncate
 from contest_radar.db import Project
-from contest_radar.discord_ui.cards import EMBED_TOTAL, build_contest_embed
+from contest_radar.discord_ui.cards import EMBED_TOTAL, build_contest_embed, card_files
 from contest_radar.discord_ui.projects import (
     ProjectHost,
     event_description,
@@ -141,7 +141,8 @@ async def close_project(host: ProjectEditHost, contest_id: int, result: str,
                 c, repo.responses(contest_id), _now().date(),
                 project_channel_id=p.channel_id), result)
             await host.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
-                                 view=contest_view(contest_id, locked=True))
+                                 view=contest_view(contest_id, locked=True),
+                                 attachments=card_files(c) or None)
         await refresh_schedule_board(host)
         repo.update_project(contest_id, archived_at=_now().isoformat(timespec="seconds"))
 

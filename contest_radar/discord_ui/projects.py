@@ -15,7 +15,8 @@ import discord
 from contest_radar.core.dates import KST
 from contest_radar.core.text import slugify_short, truncate
 from contest_radar.db import Project, Repo
-from contest_radar.discord_ui.cards import FORMAT_LABELS, MSG_LIMIT, build_contest_embed
+from contest_radar.discord_ui.cards import (
+    FORMAT_LABELS, MSG_LIMIT, build_contest_embed, card_files)
 from contest_radar.discord_ui.schedule import (
     EventSpec,
     ProjectDates,
@@ -126,7 +127,8 @@ class ProjectHost(Protocol):
     async def create_thread(self, channel_id: int, name: str) -> int: ...
     async def create_event(self, spec: EventSpec, description: str) -> int: ...
     async def edit_card(self, thread_id: int, message_id: int, *, embed: discord.Embed,
-                        view: discord.ui.View) -> None: ...
+                        view: discord.ui.View,
+                        attachments: list[discord.File] | None = None) -> None: ...
 
 
 # --- 확정 ---
@@ -223,7 +225,8 @@ async def _confirm(bot: ProjectHost, contest_id: int, member_ids: list[int],
             embed = build_contest_embed(c, repo.responses(contest_id), _now().date(),
                                         project_channel_id=ch)
             await bot.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
-                                view=contest_view(contest_id, locked=True))
+                                view=contest_view(contest_id, locked=True),
+                                attachments=card_files(c) or None)
         p = _save(repo, contest_id, "card")
     if "status" not in _steps(p):
         repo.set_status(contest_id, "confirmed")
@@ -368,12 +371,14 @@ class DiscordProjectOps:
         return event.id
 
     async def edit_card(self, thread_id: int, message_id: int, *, embed: discord.Embed,
-                        view: discord.ui.View) -> None:
+                        view: discord.ui.View,
+                        attachments: list[discord.File] | None = None) -> None:
         thread = await self._messageable(thread_id)
         await _unarchive(thread)
+        kw = {} if attachments is None else {"attachments": attachments}  # None이면 첨부 유지
         try:
             await thread.get_partial_message(message_id).edit(embed=embed, view=view,
-                                                              allowed_mentions=_NO_MENTIONS)
+                                                              allowed_mentions=_NO_MENTIONS, **kw)
         except discord.NotFound:  # 카드가 지워졌으면 확정을 막지 않고 기록만 한다
             logger.warning("카드 메시지 없음: thread=%s message=%s", thread_id, message_id)
 

@@ -76,3 +76,21 @@ def test_refresh_card_safely_unarchives_thread_first(repo, posted_id):
     asyncio.run(_refresh_card_safely(interaction, Message(), posted_id))
     assert [c[0] for c in calls] == ["thread", "message"]
     assert calls[0][1] == {"archived": False}
+
+
+def test_refresh_card_reattaches_placeholder(repo, posted_id):
+    seen = {}
+
+    class FakeMessage:
+        async def edit(self, **kw):
+            seen.clear()
+            seen.update(kw)
+
+    asyncio.run(refresh_card(repo, FakeMessage(), posted_id))
+    assert [f.filename for f in seen["attachments"]] == ["etc.png"]
+    assert seen["embed"].thumbnail.url == "attachment://etc.png"
+
+    repo._conn.execute("UPDATE contests SET image_url=? WHERE id=?",
+                       ("https://x.test/a.png", posted_id))
+    asyncio.run(refresh_card(repo, FakeMessage(), posted_id))
+    assert "attachments" not in seen

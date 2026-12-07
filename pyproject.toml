@@ -22,7 +22,10 @@ dependencies = [
 dev = ["pytest", "pytest-asyncio", "respx"]
 
 [tool.setuptools]
-packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "contest_radar.collectors", "contest_radar.discord_ui"]
+packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "contest_radar.collectors", "contest_radar.discord_ui", "contest_radar.assets"]
+
+[tool.setuptools.package-data]
+"contest_radar.assets" = ["placeholders/*.png"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

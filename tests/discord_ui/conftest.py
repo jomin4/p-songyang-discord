@@ -104,10 +104,10 @@ class FakeBot:
         return self._id()
 
     async def edit_card(self, thread_id: int, message_id: int, *, embed: Any,
-                        view: Any) -> None:
+                        view: Any, attachments: Any = None) -> None:
         self._maybe_fail("edit_card")
         self.cards.append({"thread_id": thread_id, "message_id": message_id,
-                           "embed": embed, "view": view})
+                           "embed": embed, "view": view, "attachments": attachments})
 
     async def post_thread_note(self, contest_id: int, text: str) -> None:
         self._maybe_fail("post_thread_note")

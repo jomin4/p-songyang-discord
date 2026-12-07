@@ -13,6 +13,7 @@ from contest_radar.discord_ui.cards import (
     MSG_LIMIT,
     build_change_note,
     build_contest_embed,
+    card_files,
     chunk_text,
     thread_title,
 )
@@ -134,7 +135,8 @@ async def _update_card(bot: Any, c: Contest, project_channel_id: int | None,
                                 project_channel_id=project_channel_id)
     try:
         await bot.edit_card(c.forum_thread_id, c.card_message_id, embed=embed,
-                            view=contest_view(c.id, locked=c.status != "posted"))
+                            view=contest_view(c.id, locked=c.status != "posted"),
+                            attachments=card_files(c) or None)
     except Exception as e:
         logger.exception("카드 수정 실패: %s", c.id)
         await bot.log(f"공고 #{c.id} 카드 수정 실패: {e!r}")

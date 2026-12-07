@@ -121,11 +121,11 @@ def test_backlog_filters_and_sorts(contest):
     assert len(posts) == 1 and "/공모전 게시" in posts[0].content
 
 
-def test_backlog_text_tail_chunks(contest):
+def test_backlog_no_text_tail(contest):
     cs = [with_cls(replace(contest, id=i, deadline=date(2026, 12, 30)), fit_score=50) for i in range(100)]
     posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
-    assert len(posts) > 3 and all(len(p.content or "") <= 2000 for p in posts)
-    assert sum(len(p.embeds) for p in posts) == 20
+    assert sum(len(p.embeds) for p in posts) == 100
+    assert all(p.embeds and len(p.embeds) <= 10 for p in posts)
 
 
 def test_poster_card_full(contest):
@@ -143,7 +143,7 @@ def test_poster_card_full(contest):
 def test_poster_card_without_image_or_extras(contest):
     c = with_cls(replace(contest, deadline=date(2026, 12, 20), prize_text=None), prize=None)
     e = build_poster_card(c, date(2026, 12, 5))
-    assert not e.thumbnail and e.description == "마감 D-15"
+    assert e.thumbnail.url == "attachment://security.png" and e.description == "마감 D-15"
 
 
 def test_backlog_posts_counts(contest):
@@ -156,9 +156,7 @@ def test_backlog_posts_counts(contest):
     p5 = build_backlog_posts(mk(5), today, 7)
     assert len(p5) == 1 and len(p5[0].embeds) == 5
     p25 = build_backlog_posts(mk(25), today, 7)
-    assert len(p25) >= 3 and [len(p.embeds) for p in p25[:2]] == [10, 10]
-    tail = "\n".join(p.content for p in p25[2:])
-    assert tail.count("`#") == 5 and all(not p.embeds for p in p25[2:])
+    assert [len(p.embeds) for p in p25] == [10, 10, 5]
 
 
 def test_backlog_posts_respect_6000_limit(contest):
@@ -177,7 +175,7 @@ def test_contest_embed_has_thumbnail_and_extra_fields(contest):
     names = [f.name for f in e.fields]
     assert "인기" in names and "장소" in names
     plain = build_contest_embed(contest, [], date(2026, 12, 5))
-    assert not plain.thumbnail and "인기" not in [f.name for f in plain.fields]
+    assert plain.thumbnail.url == "attachment://security.png" and "인기" not in [f.name for f in plain.fields]
 
 
 def test_change_note():
@@ -218,6 +216,5 @@ def test_backlog_posts_overflow_defers_cards(contest, monkeypatch):
     card_posts = [p for p in posts if p.embeds]
     assert len(card_posts) > 2  # 10+10 분할보다 더 잘게 나뉜다
     assert all(sum(len(e) for e in p.embeds) <= limit for p in card_posts)
-    assert _ids(posts) == [str(i) for i in range(1, 21)]  # 순위 순서, 중복·누락 없음
-    tail = [p for p in posts if not p.embeds and p.content != cards.BACKLOG_HEADER]
-    assert "\n".join(p.content for p in tail).count("`#") == 5
+    assert _ids(posts) == [str(i) for i in range(1, 26)]  # 순위 순서, 중복·누락 없음
+    assert all(p.embeds for p in posts)

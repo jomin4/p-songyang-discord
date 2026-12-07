@@ -10,7 +10,7 @@ import discord
 
 from contest_radar.core.dates import today_kst
 from contest_radar.db import Repo, Response
-from contest_radar.discord_ui.cards import build_contest_embed
+from contest_radar.discord_ui.cards import build_contest_embed, card_files
 from contest_radar.discord_ui.schedule import (
     F_DEADLINE,
     F_END,
@@ -80,8 +80,10 @@ class _Editable(Protocol):
 
 async def refresh_card(repo: Repo, message: _Editable, contest_id: int) -> None:
     """카드 메시지의 임베드만 다시 그린다(버튼 view는 그대로)."""
-    embed = build_contest_embed(repo.get(contest_id), repo.responses(contest_id), today_kst())
-    await message.edit(embed=embed, allowed_mentions=_NO_MENTIONS)
+    c = repo.get(contest_id)
+    embed = build_contest_embed(c, repo.responses(contest_id), today_kst())
+    kw = {"attachments": files} if (files := card_files(c)) else {}  # 없으면 첨부를 건드리지 않는다
+    await message.edit(embed=embed, allowed_mentions=_NO_MENTIONS, **kw)
 
 
 def _repo(interaction: discord.Interaction) -> Repo:

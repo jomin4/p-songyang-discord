@@ -185,3 +185,13 @@ async def test_alert_select_forbidden_replies_in_korean():
         response=SimpleNamespace(edit_message=edit_message))
     await sel.callback(inter)
     assert sent["content"] == ALERT_FAILED == "역할을 바꿀 수 없어요. 운영자에게 알려 주세요."
+
+
+async def test_card_edit_reattaches_placeholder(fake_bot, repo, posted_id):
+    repo.set_post(posted_id, 500, 501)
+    await apply_updates(fake_bot, [(posted_id, {"prize_text": ("a", "b")})])
+    assert [f.filename for f in fake_bot.cards[-1]["attachments"]] == ["etc.png"]
+    repo._conn.execute("UPDATE contests SET image_url=? WHERE id=?",
+                       ("https://x.test/a.png", posted_id))
+    await apply_updates(fake_bot, [(posted_id, {"prize_text": ("b", "c")})])
+    assert fake_bot.cards[-1]["attachments"] is None

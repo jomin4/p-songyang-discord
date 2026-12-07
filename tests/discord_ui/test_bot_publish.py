@@ -164,7 +164,7 @@ async def test_updates_go_to_apply_updates(repo, settings, raw):
     async def rename_thread(tid, name):
         seen["titles"].append((tid, name))
 
-    async def edit_card(tid, mid, *, embed, view):
+    async def edit_card(tid, mid, *, embed, view, attachments=None):
         seen["cards"].append((tid, mid))
 
     bot.post_thread_note = post_thread_note  # type: ignore[method-assign]
@@ -274,3 +274,44 @@ async def test_post_backlog_falls_back_to_text_when_embeds_rejected(repo, settin
     posts = t["thread"].posts
     assert len(posts) == 1 and "공고 " in posts[0]["content"] and not posts[0].get("embeds")
     assert posts[0]["allowed_mentions"].roles is False
+
+
+async def test_post_backlog_attaches_placeholders(repo, settings, raw):
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    items = [replace(raw, source_url=f"u{i}", title=f"공고 {i}") for i in range(12)]
+    bot, ch = await make_bot(repo, settings, items)
+    await bot.run_and_publish()
+    t = ch["신규-공모전"].threads[0]
+    assert [f.filename for f in t["files"]] == ["security.png"]
+    more = t["thread"].posts
+    assert [f.filename for f in more[0]["files"]] == ["security.png"]
+    assert t["allowed_mentions"].roles is False and more[0]["allowed_mentions"].roles is False
+
+
+async def test_post_backlog_fallback_sends_no_files(repo, settings, raw):
+    raw = replace(raw, deadline=raw.deadline.replace(year=2099))
+    bot, ch = await make_bot(repo, settings, [raw])
+    forum = ch["신규-공모전"]
+    real = forum.create_thread
+    calls: list[dict] = []
+
+    async def create(*, name, **kw):
+        calls.append(kw)
+        if kw.get("embeds"):
+            raise _http_exc()
+        return await real(name=name, **kw)
+
+    forum.create_thread = create
+    await bot.run_and_publish()
+    assert calls[0]["files"] and "files" not in calls[1]
+
+
+async def test_post_contest_attaches_placeholder_only_without_image(repo, settings, raw):
+    repo.kv_set("first_run_done", "1")
+    other = replace(raw, source_url="u2", title="CTF 대회", organizer="다른곳",
+                    image_url="https://x.test/p.png")
+    bot, ch = await make_bot(repo, settings, [raw, other])
+    await bot.run_and_publish()
+    by_name = {t["name"].split("] ")[1]: t for t in ch["신규-공모전"].threads}
+    assert by_name["2026 해커톤"]["file"].filename == "security.png"
+    assert "file" not in by_name["CTF 대회"]

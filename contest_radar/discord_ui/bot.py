@@ -18,12 +18,15 @@ from contest_radar.core.dates import KST, today_kst
 from contest_radar.core.text import truncate
 from contest_radar.db import Repo
 from contest_radar.discord_ui.cards import (
-    SOURCE_NAMES,
     MSG_LIMIT,
-    chunk_text,  # 줄 단위 2000자 묶기(카드 모듈과 같은 규칙)
+    SOURCE_NAMES,
+    BacklogPost,
     build_backlog_posts,
     build_contest_embed,
     build_mention_batches,
+    card_files,
+    chunk_text,  # 줄 단위 2000자 묶기(카드 모듈과 같은 규칙)
+    placeholder_file,
     forum_tag_names,
     thread_title,
 )
@@ -68,6 +71,11 @@ JOB_OPTIONS = {"misfire_grace_time": 300, "coalesce": True}
 _NO_MENTIONS = discord.AllowedMentions.none()
 _ROLE_MENTIONS = discord.AllowedMentions(everyone=False, users=False, roles=True)
 _USER_MENTIONS = discord.AllowedMentions(everyone=False, users=True, roles=False)
+
+
+def _files_kw(post: BacklogPost) -> dict:
+    """글의 예시 이미지 첨부. File은 한 번만 보낼 수 있어 보낼 때마다 새로 만든다."""
+    return {"files": [placeholder_file(n) for n in post.files]} if post.files else {}
 
 
 # --- 순수 함수: 무엇을 어느 채널에 보낼지 ---
@@ -276,8 +284,10 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             wanted = set(forum_tag_ids(forum_tag_names(c, today_kst()), self.repo))
             tags = [t for t in forum.available_tags if t.id in wanted]
             embed = build_contest_embed(c, self.repo.responses(contest_id), today_kst())
+            files = card_files(c)  # 포스터가 없으면 예시 이미지를 첨부한다
             posted = await forum.create_thread(name=thread_title(c), embed=embed,
                                                view=contest_view(contest_id), applied_tags=tags,
+                                               **({"file": files[0]} if files else {}),
                                                allowed_mentions=_NO_MENTIONS)
             self.repo.mark_posted(contest_id, posted.thread.id, posted.message.id)
             return True
@@ -326,7 +336,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         try:
             posted = await forum.create_thread(
                 name=backlog_title(today), content=first.content, embeds=first.embeds,
-                allowed_mentions=_NO_MENTIONS)
+                **_files_kw(first), allowed_mentions=_NO_MENTIONS)
         except discord.HTTPException:
             if not first.embeds:
                 raise
@@ -337,7 +347,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         for post in posts[1:]:
             try:
                 await posted.thread.send(content=post.content, embeds=post.embeds,
-                                         allowed_mentions=_NO_MENTIONS)
+                                         **_files_kw(post), allowed_mentions=_NO_MENTIONS)
             except discord.HTTPException:
                 if not post.embeds:
                     raise
