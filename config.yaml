@@ -3,14 +3,14 @@ sources:
   devpost: true
   ctftime: true
   linkareer: true  # GraphQL https://api.linkareer.com/graphql (공모전, 과학/공학 카테고리 id 35). robots.txt 없음(404)
-  wevity: true  # https://www.wevity.com/?c=find&s=1&gub=1&cidx=20 (웹/모바일/IT) 1~2쪽 + 상세 최대 15건
+  wevity: true  # https://www.wevity.com/?c=find&s=1&gub=1&cidx=20|21|22 (웹/모바일/IT, 게임/소프트웨어, 과학/공학) 분야마다 1~2쪽 + 상세 최대 15건
   thinkgood: true  # 씽굿 공식 도메인은 thinkcontest.com. POST /thinkgood/user/contest/subList.do, 분야 CCFD002|CCFD003 (thinkgood.co.kr은 다른 회사)
   contestkorea: true  # https://www.contestkorea.com/sub/list.php?int_gbn=1&Txt_bcode=030310001 (학문•과학•IT) 1~2쪽
   itchio: true  # https://itch.io/jams/upcoming
   mlh: true  # https://www.mlh.com/seasons/<시즌>/events (mlh.io는 mlh.com으로 리다이렉트). 시즌=끝나는 해, 8월부터 다음 해
 blacklist: [포스터, 디자인 공모, 수기, 글쓰기, 에세이, 시 공모, 영상, UCC, 숏폼, 마케팅, 서포터즈, 기자단, 사진, 슬로건, 네이밍, 캐릭터, 웹툰, 캘리그라피, 홍보대사]
 whitelist: [해커톤, hackathon, 개발, 프로그래밍, 코딩, SW, 소프트웨어, 앱, 웹, 게임, game jam, 보안, CTF, 해킹, AI, 인공지능, 데이터, 알고리즘, 로봇, 임베디드, 블록체인]
-excluded_categories: [세미나, 모임, 교육, 컨퍼런스, 부트캠프]
+excluded_categories: [모임, 교육, 부트캠프]  # Dev-Event 컨퍼런스·세미나는 '행사'로 받는다
 dedupe_threshold: 90
 backlog_min_days: 7
 ctftime_window_days: 30

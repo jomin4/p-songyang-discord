@@ -44,3 +44,10 @@ def test_missing_required_env_reports_when_nowhere(tmp_path, monkeypatch):
     for k in ("DISCORD_TOKEN", "ANTHROPIC_API_KEY", "GUILD_ID"):
         monkeypatch.delenv(k, raising=False)
     assert len(missing_required_env(tmp_path/"nope.env")) == 2
+
+
+def test_repo_config_keeps_conferences_and_seminars():
+    import yaml
+    data = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))
+    assert data["excluded_categories"] == ["모임", "교육", "부트캠프"]
+    assert "mention_min_fit" not in data

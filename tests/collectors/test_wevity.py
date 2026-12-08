@@ -5,10 +5,10 @@ from conftest import fixture_text
 
 from contest_radar.collectors import wevity
 from contest_radar.collectors.base import REGISTRY, RobotsDisallowed, make_client
-from contest_radar.collectors.wevity import WevityCollector, detail_url
+from contest_radar.collectors.wevity import CATEGORY_IDS, WevityCollector, detail_url, list_url
 
 TODAY = date(2026, 12, 5)
-LIST_RE = r"^https://www\.wevity\.com/\?c=find&s=1&gub=1&cidx=20(&gp=\d+)?$"
+LIST_RE = r"^https://www\.wevity\.com/\?c=find&s=1&gub=1&cidx=(20|21|22)(&gp=\d+)?$"
 
 
 def _routes(respx_mock, *, detail_589_status: int = 200, garbage: dict[str, str] | None = None):
@@ -138,3 +138,18 @@ async def test_wevity_list_only_item_has_no_image(respx_mock):
     items, _ = await _fetch(respx_mock)
     list_only = next(i for i in items if i.source_url == detail_url("112601"))
     assert list_only.image_url is None and list_only.popularity is not None
+
+
+def test_list_url_per_category():
+    assert CATEGORY_IDS == (20, 21, 22)
+    assert list_url(1, 21) == "https://www.wevity.com/?c=find&s=1&gub=1&cidx=21"
+    assert list_url(2, 22) == "https://www.wevity.com/?c=find&s=1&gub=1&cidx=22&gp=2"
+    assert list_url(1) == "https://www.wevity.com/?c=find&s=1&gub=1&cidx=20"
+
+
+async def test_fetches_all_three_categories_without_duplicates(respx_mock):
+    items, (lst, *_rest) = await _fetch(respx_mock)
+    asked = {str(call.request.url).split('cidx=')[1].split('&')[0] for call in lst.calls}
+    assert asked == {"20", "21", "22"}
+    urls = [i.source_url for i in items]
+    assert len(urls) == len(set(urls)) and urls
