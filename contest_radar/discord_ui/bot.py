@@ -34,6 +34,7 @@ from contest_radar.discord_ui.cards import (
 from contest_radar.discord_ui.jobs import (
     apply_updates,
     refresh_board_daily,
+    refresh_contest_card,
     run_digest,
     run_reminders,
     run_status_tags,
@@ -55,6 +56,7 @@ from contest_radar.discord_ui.setup_cmd import (
 from contest_radar.discord_ui.views import ContestButton, contest_view, is_operator
 from contest_radar.models import TAG_ROLE, Contest, Tag
 from contest_radar.pipeline.classify import Classifier
+from contest_radar.pipeline.reclassify import reclassify_all
 from contest_radar.pipeline.runner import RunResult, run_collection
 
 logger = logging.getLogger(__name__)
@@ -165,6 +167,27 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         await self.tree.sync(guild=guild)
         register_jobs(self.scheduler, self.run_and_publish, self.remind, self.digest)
         self.scheduler.start()
+        self._reclassify_task = asyncio.create_task(self._reclassify_when_ready())
+
+    async def _reclassify_when_ready(self) -> None:
+        await self.wait_until_ready()
+        async with self.run_lock:  # 수집 실행과 겹치지 않게
+            await self.apply_reclassify()
+
+    async def apply_reclassify(self) -> None:
+        """규칙 분류로 바꾼 뒤 한 번: 기존 공고를 다시 분류하고 게시된 카드·태그를 고친다.
+        실패해도 봇은 계속 돈다(기록만)."""
+        try:
+            ids = await reclassify_all(self.repo, self.classifier, self.settings)
+        except Exception as e:
+            logger.exception("기존 공고 다시 분류 실패")
+            await self.log(f"기존 공고 다시 분류 실패: {e!r}")
+            return
+        for cid in ids:
+            await refresh_contest_card(self, cid)
+            await self.sync_thread_tags(cid)
+        if ids:
+            logger.info("규칙 분류로 카드 %d개를 다시 그렸어요", len(ids))
 
     async def close(self) -> None:
         if self.scheduler.running:

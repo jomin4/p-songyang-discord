@@ -371,3 +371,27 @@ async def test_post_contest_tags_deadline_soon_immediately(repo, settings, raw):
     assert await bot.post_contest(cid)
     tags = ch["공모전-게시판"].threads[0]["applied_tags"]
     assert {t.id for t in tags} == {100, 200}
+
+
+async def test_apply_reclassify_refreshes_posted_cards_once(repo, settings, raw):
+    from contest_radar.pipeline.rules import RuleClassifier
+    cid = repo.insert_contest(raw, "k")
+    repo.set_status(cid, "posted")
+    repo.mark_posted(cid, 1000, 5001)
+    bot, _ = await make_bot(repo, settings, [])
+    bot.classifier = RuleClassifier()
+    edits, synced = [], []
+
+    async def edit_card(thread_id, message_id, *, embed, view, attachments=None):
+        edits.append((thread_id, message_id, embed))
+
+    async def sync_thread_tags(contest_id):
+        synced.append(contest_id)
+
+    bot.edit_card = edit_card  # type: ignore[method-assign]
+    bot.sync_thread_tags = sync_thread_tags  # type: ignore[method-assign]
+    await bot.apply_reclassify()
+    assert [(t, m) for t, m, _ in edits] == [(1000, 5001)] and synced == [cid]
+    assert "적합도" not in (edits[0][2].footer.text or "")
+    await bot.apply_reclassify()  # 두 번째는 아무것도 안 한다
+    assert len(edits) == 1 and synced == [cid]

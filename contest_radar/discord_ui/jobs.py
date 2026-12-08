@@ -183,6 +183,13 @@ async def _move_events(bot: Any, c: Contest, changes: dict[str, tuple]) -> None:
     await refresh_schedule_board(bot)
 
 
+async def refresh_contest_card(bot: Any, contest_id: int) -> None:
+    """카드(스레드 제목 포함)를 지금 데이터로 다시 그린다. 실패는 기록만 한다."""
+    c = bot.repo.get(contest_id)
+    p = bot.repo.get_project(contest_id)
+    await _update_card(bot, c, p.channel_id if p else None, {})
+
+
 async def apply_updates(bot: Any, updated: list[tuple[int, dict[str, tuple]]]) -> None:
     """마감·대회일·상금 변경을 카드, 스레드 제목, 변경 댓글(멘션 없음), 서버 이벤트에 반영한다.
     공고 하나가 실패해도 기록만 하고 다음으로 넘어간다."""
