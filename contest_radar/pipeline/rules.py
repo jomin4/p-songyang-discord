@@ -23,7 +23,7 @@ KEYWORDS: dict[Tag, tuple[str, ...]] = {
 }
 
 # 키워드로 맞추지 않을 단어(앞 글자가 겹치는 다른 분야).
-_FALSE_FRIENDS = ("웹툰",)
+_FALSE_FRIENDS = ("웹툰", "웹소설")
 
 EVENT_KINDS = ("컨퍼런스", "세미나")
 

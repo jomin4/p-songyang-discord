@@ -395,3 +395,94 @@ async def test_apply_reclassify_refreshes_posted_cards_once(repo, settings, raw)
     assert "적합도" not in (edits[0][2].footer.text or "")
     await bot.apply_reclassify()  # 두 번째는 아무것도 안 한다
     assert len(edits) == 1 and synced == [cid]
+
+
+async def test_apply_reclassify_creates_missing_forum_tags_before_sync(repo, settings, raw, monkeypatch):
+    """'행사' 태그가 아직 없으면(옛 /설치) 태그를 먼저 만들고 기록한 뒤 스레드 태그를 맞춘다."""
+    import contest_radar.discord_ui.bot as bot_mod
+    from contest_radar.pipeline.rules import RuleClassifier
+    cid = repo.insert_contest(raw, "k")
+    repo.set_status(cid, "posted")
+    repo.mark_posted(cid, 1000, 5001)
+    bot, _ = await make_bot(repo, settings, [])
+    bot.classifier = RuleClassifier()
+    order: list[str] = []
+    guild = object()
+    monkeypatch.setattr(bot, "get_guild", lambda gid: guild)
+
+    async def rewrite(g, created, result):
+        assert g is guild
+        order.append("rewrite")
+
+    def record(g, r, created=None):
+        order.append("record")
+        r.kv_set("forumtag:행사", "300")
+
+    async def edit_card(*a, **k):
+        pass
+
+    async def sync_thread_tags(contest_id):
+        order.append("sync")
+
+    monkeypatch.setattr(bot_mod, "_rewrite_forum_tags", rewrite)
+    monkeypatch.setattr(bot_mod, "record_ids", record)
+    bot.edit_card = edit_card  # type: ignore[method-assign]
+    bot.sync_thread_tags = sync_thread_tags  # type: ignore[method-assign]
+    await bot.apply_reclassify()
+    assert order == ["rewrite", "record", "sync"]
+
+
+async def test_ensure_forum_tags_skips_when_event_tag_recorded(repo, settings, monkeypatch):
+    import contest_radar.discord_ui.bot as bot_mod
+    bot, _ = await make_bot(repo, settings, [])
+    repo.kv_set("forumtag:행사", "300")
+    called = []
+
+    async def rewrite(*a):
+        called.append(a)
+
+    monkeypatch.setattr(bot_mod, "_rewrite_forum_tags", rewrite)
+    await bot.ensure_forum_tags()
+    assert called == []
+
+
+async def test_apply_reclassify_continues_after_one_card_fails(repo, settings, raw, monkeypatch):
+    import contest_radar.discord_ui.bot as bot_mod
+    from contest_radar.pipeline.rules import RuleClassifier
+    ids = []
+    for i in range(2):
+        cid = repo.insert_contest(replace(raw, source_url=f"{raw.source_url}?{i}", title=f"{raw.title} {i}"), f"k{i}")
+        repo.set_status(cid, "posted")
+        repo.mark_posted(cid, 1000 + i, 5001 + i)
+        ids.append(cid)
+    bot, ch = await make_bot(repo, settings, [])
+    repo.kv_set("forumtag:행사", "300")
+    bot.classifier = RuleClassifier()
+    synced = []
+
+    async def refresh(b, contest_id):
+        if contest_id == ids[0]:
+            raise RuntimeError("boom")
+
+    async def sync_thread_tags(contest_id):
+        synced.append(contest_id)
+
+    monkeypatch.setattr(bot_mod, "refresh_contest_card", refresh)
+    bot.sync_thread_tags = sync_thread_tags  # type: ignore[method-assign]
+    await bot.apply_reclassify()
+    assert synced == [ids[1]]
+    assert any(f"#{ids[0]}" in m for m, _ in ch["봇-로그"].sent)
+
+
+async def test_reclassify_task_error_is_logged(repo, settings, caplog):
+    import asyncio
+    bot, _ = await make_bot(repo, settings, [])
+
+    async def boom():
+        raise RuntimeError("task boom")
+
+    task = asyncio.create_task(boom())
+    task.add_done_callback(bot._log_task_error)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert "task boom" in caplog.text

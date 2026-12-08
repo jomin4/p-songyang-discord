@@ -71,3 +71,7 @@ def test_category_name_words_do_not_tag(raw):
     # '게임/소프트웨어' 카테고리 이름만으로 게임 태그가 붙지 않는다.
     assert field_tags(r(raw, source="wevity", title="대학생 SW 공모전",
                         category_hint="게임/소프트웨어")) == []
+
+
+def test_web_novel_is_not_webapp(raw):
+    assert field_tags(r(raw, source="wevity", title="웹소설 창작 공모전", category_hint=None)) == []

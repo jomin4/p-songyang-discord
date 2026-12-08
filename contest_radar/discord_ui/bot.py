@@ -49,12 +49,15 @@ from contest_radar.discord_ui.projects import DiscordProjectOps, _unarchive
 from contest_radar.discord_ui.setup_cmd import (
     FORUM_NAME,
     OPERATOR_ROLE,
+    SetupResult,
+    _rewrite_forum_tags,
     make_alert_command,
     make_cleanup_command,
     make_setup_command,
+    record_ids,
 )
 from contest_radar.discord_ui.views import ContestButton, contest_view, is_operator
-from contest_radar.models import TAG_ROLE, Contest, Tag
+from contest_radar.models import EVENT_LABEL, TAG_ROLE, Contest, Tag
 from contest_radar.pipeline.classify import Classifier
 from contest_radar.pipeline.reclassify import reclassify_all
 from contest_radar.pipeline.runner import RunResult, run_collection
@@ -168,6 +171,12 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         register_jobs(self.scheduler, self.run_and_publish, self.remind, self.digest)
         self.scheduler.start()
         self._reclassify_task = asyncio.create_task(self._reclassify_when_ready())
+        self._reclassify_task.add_done_callback(self._log_task_error)
+
+    @staticmethod
+    def _log_task_error(task: asyncio.Task) -> None:
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("백그라운드 작업 실패", exc_info=task.exception())
 
     async def _reclassify_when_ready(self) -> None:
         await self.wait_until_ready()
@@ -183,11 +192,34 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             logger.exception("기존 공고 다시 분류 실패")
             await self.log(f"기존 공고 다시 분류 실패: {e!r}")
             return
+        if ids:
+            await self.ensure_forum_tags()
         for cid in ids:
-            await refresh_contest_card(self, cid)
-            await self.sync_thread_tags(cid)
+            try:
+                await refresh_contest_card(self, cid)
+                await self.sync_thread_tags(cid)
+            except Exception as e:
+                logger.exception("카드 다시 그리기 실패: %s", cid)
+                await self.log(f"공고 #{cid} 카드 다시 그리기 실패: {e!r}")
         if ids:
             logger.info("규칙 분류로 카드 %d개를 다시 그렸어요", len(ids))
+
+    async def ensure_forum_tags(self) -> None:
+        """새 포럼 태그('행사')가 kv에 없으면(예전 /설치) 포럼 태그를 다시 쓰고 ID를 기록한다."""
+        if self.repo.kv_get(f"forumtag:{EVENT_LABEL}"):
+            return
+        try:
+            guild = self.get_guild(self.settings.guild_id)
+            if guild is None:
+                raise RuntimeError("서버를 찾지 못함")
+            result = SetupResult()
+            await _rewrite_forum_tags(guild, {}, result)
+            record_ids(guild, self.repo, {})
+            if result.failed:
+                await self.log("포럼 태그 보충 실패: " + ", ".join(result.failed))
+        except Exception as e:
+            logger.exception("포럼 태그 보충 실패")
+            await self.log(f"포럼 태그 보충 실패: {e!r}")
 
     async def close(self) -> None:
         if self.scheduler.running:

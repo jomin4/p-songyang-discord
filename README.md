@@ -7,7 +7,7 @@ IT 공모전·해커톤 공고를 여러 사이트에서 모아 디스코드 서
 1. [Discord Developer Portal](https://discord.com/developers/applications)에서 New Application.
 2. Bot 탭에서 토큰을 발급해 `.env`의 `DISCORD_TOKEN`에 넣는다.
 3. **특권 인텐트(Privileged Gateway Intents)는 필요 없다.** 봇은 `guilds` 인텐트만 쓴다. 모두 꺼 둔다.
-4. 서버 ID(개발자 모드를 켜고 서버 우클릭 > ID 복사)를 `GUILD_ID`에에 넣는다. 분류는 AI 없이 사이트 카테고리와 제목 키워드 규칙으로 하므로 API 키가 필요 없다.
+4. 서버 ID(개발자 모드를 켜고 서버 우클릭 > ID 복사)를 `GUILD_ID`에 넣는다. 분류는 AI 없이 사이트 카테고리와 제목 키워드 규칙으로 하므로 API 키가 필요 없다.
 
 ## 2. 필요한 권한과 초대 URL
 
@@ -71,7 +71,7 @@ Docker 없이 실행: `pip install .` 후 `python -m contest_radar`. Python 3.12
 - `sources`: 수집처별 켜기/끄기 (`dev_event`, `devpost`, `ctftime`, `linkareer`, `wevity`, `thinkgood`, `contestkorea`, `itchio`, `mlh`)
 - `blacklist`: 제목에 있으면 제외하는 단어
 - `whitelist`: 관련 공고로 보는 단어
-- `excluded_categories`: 제외할 분류 (세미나, 교육 등)
+- `excluded_categories`: 제외할 Dev-Event 분류 (모임, 교육, 부트캠프)
 - `dedupe_threshold`: 제목 유사도(0~100)가 이 값 이상이면 같은 공고로 합친다
 - `backlog_min_days`: 첫 실행 백로그에 올릴 공고의 최소 남은 일수
 - `ctftime_window_days`: CTFtime에서 앞으로 며칠 안의 대회를 가져올지
