@@ -19,8 +19,8 @@ def test_embed_basics(contest):
     e = build_contest_embed(contest, [], date(2026, 12, 5))
     assert e.author.name == "Dev-Event · 국내"
     assert e.title == contest.title and e.url == contest.source_url
-    assert [f.name for f in e.fields[:6]] == ["접수 마감", "대회일", "총 상금", "팀 구성", "참가 대상", "방식"]
-    assert e.footer.text == "AI 적합도 80 · 적합"
+    assert [f.name for f in e.fields] == ["접수 마감", "대회일", "상금", "주최", "참여 희망 (0명)"]
+    assert e.footer.text == "#1 · Dev-Event"
     assert "D-12" in e.description and "보안·CTF" in e.description
     assert e.fields[-1].value == "아직 없음"
 
@@ -48,7 +48,38 @@ def test_embed_color_and_format(contest):
     c = with_cls(contest, format="hybrid")
     e = build_contest_embed(c, [], date(2026, 12, 5))
     assert e.color.value == 0xE74C3C
-    assert next(f for f in e.fields if f.name == "방식").value == "온·오프라인"
+    assert next(f for f in e.fields if f.name == "장소").value == "온·오프라인"
+
+
+def test_card_shows_only_filled_fields(contest):
+    c = with_cls(replace(contest, prize_text=None, popularity=None, location=None, organizer=None,
+                         event_start=None, event_end=None), summary=["요약"], prize=None, event_date=None)
+    e = build_contest_embed(c, [], date(2026, 12, 5))
+    names = [f.name for f in e.fields]
+    assert names == ["접수 마감", "참여 희망 (0명)"]
+    assert all(f.value != "-" for f in e.fields)
+    assert "요약" not in e.description and "적합도" not in e.footer.text
+
+
+def test_card_field_order_and_location_wins_over_format(contest):
+    c = with_cls(replace(contest, prize_text="1천만원", organizer="KISA", location="오프라인 · 서울",
+                         popularity="조회 10"), format="offline")
+    names = [f.name for f in build_contest_embed(c, [], date(2026, 12, 5)).fields]
+    assert names[:6] == ["접수 마감", "대회일", "상금", "장소", "주최", "인기"]
+    e = build_contest_embed(c, [], date(2026, 12, 5))
+    assert next(f for f in e.fields if f.name == "장소").value == "오프라인 · 서울"
+
+
+def test_event_card_label(contest):
+    c = with_cls(contest, kind="event")
+    e = build_contest_embed(c, [], date(2026, 12, 5))
+    assert e.description.startswith("🎤 행사 · 보안·CTF") and "행사일" in [f.name for f in e.fields]
+    assert "대회일" not in [f.name for f in e.fields]
+
+
+def test_untagged_card_uses_etc_label(contest):
+    e = build_contest_embed(with_cls(contest, tags=[]), [], date(2026, 12, 5))
+    assert e.description.startswith("기타 · D-")
 
 
 TODAY = date(2026, 12, 15)  # contest 마감 12-17 -> D-2
@@ -61,6 +92,11 @@ def test_forum_tags_max_five(contest):
 def test_forum_tags_order(contest):
     c = replace(with_cls(contest, tags=[Tag.HACKATHON], format="online"), status="posted")
     assert forum_tag_names(c, TODAY) == ["마감임박", "해커톤", "온라인", "국내"]
+
+
+def test_forum_tags_event_after_status(contest):
+    c = replace(with_cls(contest, kind="event", tags=[Tag.AI], format="online"), status="posted")
+    assert forum_tag_names(c, TODAY)[:4] == ["마감임박", "행사", "AI·데이터", "온라인"]
 
 
 def test_forum_tags_no_classification_is_etc(contest):
@@ -120,8 +156,10 @@ def test_backlog_filters_and_sorts(contest):
     a = with_cls(replace(contest, id=1, deadline=date(2026, 12, 30)), fit_score=60)
     b = with_cls(replace(contest, id=2, deadline=date(2026, 12, 31)), fit_score=90)
     c = with_cls(replace(contest, id=3, deadline=date(2026, 12, 8)), fit_score=99)
-    posts = build_backlog_posts([a, b, c], date(2026, 12, 5), 7)
-    assert _ids(posts) == ["2", "1"]
+    d = with_cls(replace(contest, id=4, deadline=date(2026, 12, 30)), fit_score=10)
+    posts = build_backlog_posts([b, d, a, c], date(2026, 12, 5), 7)
+    assert _ids(posts) == ["1", "4", "2"]  # 마감 가까운 순, 같으면 id 순(적합도 무시)
+    assert "적합도" not in posts[0].fallback
     assert len(posts) == 1 and "/공모전 게시" in posts[0].content
 
 
@@ -141,7 +179,7 @@ def test_poster_card_full(contest):
     assert e.title == c.title and e.url == c.source_url
     assert e.description == "마감 D-15 · 상금 1,000만원 · 7,618명 등록 · 온라인"
     assert e.thumbnail.url == "https://x.test/a.png"
-    assert e.footer.text == "적합도 88 · #105 · /공모전 게시 105"
+    assert e.footer.text == "#105 · /공모전 게시 105"
 
 
 def test_poster_card_without_image_or_extras(contest):

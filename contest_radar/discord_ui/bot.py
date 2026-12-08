@@ -81,10 +81,8 @@ def _files_kw(post: BacklogPost) -> dict:
 
 # --- 순수 함수: 무엇을 어느 채널에 보낼지 ---
 def excluded_line(c: Contest) -> str:
-    parts = [truncate(c.title, 100), SOURCE_NAMES.get(c.source, c.source)]
-    if c.classification is not None:
-        parts.append(truncate(c.classification.reason, 300))
-    return " · ".join(parts)
+    """제외는 사전필터(블랙리스트·제외 분류)만 한다."""
+    return " · ".join([truncate(c.title, 100), SOURCE_NAMES.get(c.source, c.source), "사전필터 제외"])
 
 
 def summary_line(r: RunResult) -> str:

@@ -12,6 +12,7 @@ from contest_radar.db import Response
 from contest_radar.models import (
     CONFIRMED_LABEL,
     ETC_LABEL,
+    EVENT_LABEL,
     FORMAT_TAG_LABELS,
     REGION_LABELS,
     SOON_DAYS,
@@ -72,15 +73,29 @@ def _event_text(c: Contest) -> str:
     return _fmt_date(start)
 
 
+def _is_event(c: Contest) -> bool:
+    return c.classification is not None and c.classification.kind == "event"
+
+
+def _prize(c: Contest) -> str | None:
+    return (c.classification.prize if c.classification else None) or c.prize_text
+
+
+def _place(c: Contest) -> str | None:
+    """장소가 있으면 장소, 없으면 진행 방식 라벨."""
+    cl = c.classification
+    return c.location or (FORMAT_LABELS.get(cl.format) if cl and cl.format else None)
+
+
 def _build(c: Contest, responses: list[Response], today: date, channel_id: int | None,
            desc_limit: int, field_limit: int) -> discord.Embed:
     cl = c.classification
     tags = cl.tags if cl else []
     deadline = effective_deadline(c)
-    labels = " · ".join(TAG_LABELS[t] for t in tags)
-    head = " · ".join(p for p in (labels, dday(deadline, today)) if p)
-    summary = "\n".join(f"• {s}" for s in (cl.summary if cl else []))
-    desc = f"{head}\n\n{summary}" if summary else head
+    labels = " · ".join(TAG_LABELS[t] for t in tags) or ETC_LABEL
+    event = _is_event(c)
+    head_parts = ([f"🎤 {EVENT_LABEL}"] if event else []) + [labels, dday(deadline, today)]
+    desc = " · ".join(p for p in head_parts if p)
     color = TAG_COLOR[tags[0]] if tags else discord.Color.default().value
     embed = discord.Embed(
         title=truncate(c.title, 256), url=c.source_url,
@@ -92,20 +107,19 @@ def _build(c: Contest, responses: list[Response], today: date, channel_id: int |
     def val(s: str | None) -> str:
         return truncate(s, field_limit) or "-"
 
+    # 값이 있는 칸만, 이 순서로 보여 준다(빈 칸 '-'는 읽는 데 방해만 된다).
+    event_text = _event_text(c)
     fields = [
-        ("접수 마감", _fmt_date(deadline)),
-        ("대회일", _event_text(c)),
-        ("총 상금", val((cl.prize if cl else None) or c.prize_text)),
-        ("팀 구성", val(cl.team_size if cl else None)),
-        ("참가 대상", val(cl.eligibility if cl else None)),
-        ("방식", FORMAT_LABELS.get(cl.format, "-") if cl and cl.format else "-"),
+        ("접수 마감", _fmt_date(deadline) if deadline else None),
+        ("행사일" if event else "대회일", event_text if event_text != "-" else None),
+        ("상금", _prize(c)),
+        ("장소", _place(c)),
+        ("주최", c.organizer),
+        ("인기", c.popularity),
     ]
     for name, value in fields:
-        embed.add_field(name=name, value=value, inline=True)
-    if c.popularity:
-        embed.add_field(name="인기", value=val(c.popularity), inline=True)
-    if c.location:
-        embed.add_field(name="장소", value=val(c.location), inline=True)
+        if value:
+            embed.add_field(name=name, value=val(value), inline=True)
     _set_thumbnail(embed, c)
 
     joined = [r for r in responses if r.choice == "join"]
@@ -117,8 +131,7 @@ def _build(c: Contest, responses: list[Response], today: date, channel_id: int |
     )
     if channel_id is not None:
         embed.add_field(name="확정", value=f"프로젝트 채널 <#{channel_id}>", inline=False)
-    if cl:
-        embed.set_footer(text=truncate(f"AI 적합도 {cl.fit_score} · {cl.reason}", 2048))
+    embed.set_footer(text=f"#{c.id} · {SOURCE_NAMES.get(c.source, c.source)}")
     return embed
 
 
@@ -138,7 +151,7 @@ def build_contest_embed(c: Contest, responses: list[Response], today: date,
 
 
 def forum_tag_names(c: Contest, today: date) -> list[str]:
-    """상태 -> 분야(없으면 기타) -> 방식 -> 지역 순, 앞에서 5개."""
+    """상태 -> 행사 -> 분야(없으면 기타) -> 방식 -> 지역 순, 앞에서 5개."""
     names: list[str] = []
     if c.status == "confirmed":
         names.append(CONFIRMED_LABEL)
@@ -146,6 +159,8 @@ def forum_tag_names(c: Contest, today: date) -> list[str]:
         deadline = effective_deadline(c)
         if deadline is not None and 0 <= (deadline - today).days <= SOON_DAYS:
             names.append(SOON_LABEL)
+    if _is_event(c):
+        names.append(EVENT_LABEL)
     cl = c.classification
     fields = [TAG_LABELS[t] for t in (cl.tags if cl else [])]
     names.extend(fields or [ETC_LABEL])
@@ -160,8 +175,9 @@ def thread_title(c: Contest) -> str:
     return prefix + truncate(c.title, 100 - len(prefix))
 
 
-def _fit(c: Contest) -> int:
-    return c.classification.fit_score if c.classification else 0
+def _backlog_order(c: Contest) -> tuple[date, int]:
+    """마감 가까운 순, 같으면 id 순. 백로그에는 마감이 있는 공고만 들어온다."""
+    return (effective_deadline(c) or date.max, c.id)
 
 
 def chunk_text(lines: list[str], header: str = "") -> list[str]:
@@ -193,7 +209,7 @@ def build_poster_card(c: Contest, today: date) -> discord.Embed:
     tags = cl.tags if cl else []
     color = TAG_COLOR[tags[0]] if tags else discord.Color.default().value
     parts = [f"마감 {dday(effective_deadline(c), today)}"]
-    prize = (cl.prize if cl else None) or c.prize_text
+    prize = _prize(c)
     if prize:
         parts.append(f"상금 {truncate(prize, 100)}")
     if c.popularity:
@@ -207,7 +223,7 @@ def build_poster_card(c: Contest, today: date) -> discord.Embed:
     source = SOURCE_NAMES.get(c.source, c.source)
     embed.set_author(name=truncate(f"{TAG_LABELS[tags[0]]} · {source}" if tags else source, 256))
     _set_thumbnail(embed, c)
-    embed.set_footer(text=f"적합도 {_fit(c)} · #{c.id} · /공모전 게시 {c.id}")
+    embed.set_footer(text=f"#{c.id} · /공모전 게시 {c.id}")
     return embed
 
 
@@ -215,13 +231,13 @@ def _list_line(c: Contest, today: date) -> str:
     tags = c.classification.tags if c.classification else []
     tag = TAG_LABELS[tags[0]] if tags else "-"
     return (f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · "
-            f"마감 {dday(effective_deadline(c), today)} · 적합도 {_fit(c)}")
+            f"마감 {dday(effective_deadline(c), today)}")
 
 
 def build_backlog_posts(contests: list[Contest], today: date, min_days: int) -> list[BacklogPost]:
     keep = [c for c in contests
             if (d := effective_deadline(c)) is not None and (d - today).days >= min_days]
-    keep.sort(key=_fit, reverse=True)
+    keep.sort(key=_backlog_order)
     if not keep:
         return [BacklogPost(BACKLOG_HEADER, [])]
     # 모든 공고를 카드로. 글당 10장·합계 6000자를 넘으면 새 글로 나눈다.

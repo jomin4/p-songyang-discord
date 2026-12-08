@@ -69,9 +69,10 @@ def test_overwrites_plan():
 
 
 def test_kickoff_message(contest):
-    c = with_cls(contest, summary=["보안 대회"], prize="300만원")
+    c = with_cls(replace(contest, prize_text=None), summary=["보안 대회"], prize="300만원")
     msg = kickoff_message(c, DATES, [1, 2], roles={1: "보안"})
-    assert c.title in msg and "보안 대회" in msg and "300만원" in msg
+    assert c.title in msg and "300만원" in msg
+    assert "보안 대회" not in msg  # 요약 줄은 없다
     assert "<@1>: 보안" in msg and "<@2>: 미정" in msg
     assert "12.17" in msg and "12.20 ~ 12.21" in msg and "12.28" in msg
     for item in ("- [ ] 참가 신청", "- [ ] 팀 구성 확정", "- [ ] 최종 제출"):

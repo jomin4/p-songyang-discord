@@ -20,13 +20,10 @@ from contest_radar.models import Tag
 from contest_radar.pipeline.runner import RunResult
 
 
-def test_excluded_line_with_reason(contest):
-    assert excluded_line(contest) == "2026 해커톤 · Dev-Event · 적합"
-
-
-def test_excluded_line_prefilter_has_no_reason(contest):
+def test_excluded_line_says_prefilter(contest):
+    assert excluded_line(contest) == "2026 해커톤 · Dev-Event · 사전필터 제외"
     c = replace(contest, classification=None, source="ctftime")
-    assert excluded_line(c) == "2026 해커톤 · CTFtime"
+    assert excluded_line(c) == "2026 해커톤 · CTFtime · 사전필터 제외"
 
 
 def test_summary_line():

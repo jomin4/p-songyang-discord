@@ -112,7 +112,7 @@ async def test_later_run_posts_cards_mentions_excluded(repo, settings, raw):
     assert c.status == "posted" and c.forum_thread_id == 1000 and c.card_message_id == 5001
     alert = ch["알림"].sent
     assert len(alert) == 1 and alert[0][0].startswith("<@&77> 새 공고 1건") and alert[0][1].roles
-    assert ch["제외된-공고"].sent[0][0] == "보안 세미나 · Dev-Event · IT 아님"
+    assert ch["제외된-공고"].sent[0][0] == "보안 세미나 · Dev-Event · 사전필터 제외"
     assert ch["봇-로그"].sent[-1][0].startswith("수집 완료 · 가져옴 2 · 신규 1 · 제외 1")
 
 

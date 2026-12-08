@@ -79,7 +79,7 @@ def _fmt(d: date | None) -> str:
 
 def kickoff_message(c: Contest, d: ProjectDates, member_ids: list[int],
                     roles: dict[int, str | None] | None = None) -> str:
-    """공고 요약, 일정, 역할 분담표, 제출물 체크리스트. 값마다 길이를 잘라 2000자 안에 든다."""
+    """공고 정보, 일정, 역할 분담표, 제출물 체크리스트. 값마다 길이를 잘라 2000자 안에 든다."""
     cl = c.classification
     roles = roles or {}
     lines = [f"**{truncate(c.title, 150)}** 프로젝트를 시작해요!", truncate(c.source_url, 300)]
@@ -89,7 +89,6 @@ def kickoff_message(c: Contest, d: ProjectDates, member_ids: list[int],
             FORMAT_LABELS.get(cl.format, "") if cl and cl.format else ""]
     if any(meta):
         lines.append(" · ".join(m for m in meta if m))
-    lines += [f"• {truncate(s, 150)}" for s in (cl.summary if cl else [])]
 
     event = _fmt(d.event_start)
     if d.event_start and d.event_end and d.event_end != d.event_start:
