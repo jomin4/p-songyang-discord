@@ -366,19 +366,3 @@ class Repo:
 
     def is_first_run(self) -> bool:
         return self.kv_get("first_run_done") is None
-
-    # --- llm usage ---
-    def add_llm_usage(self, input_tokens: int, output_tokens: int) -> None:
-        with self._conn:
-            self._conn.execute(
-                "INSERT INTO llm_usage (ran_at, input_tokens, output_tokens) VALUES (?,?,?)",
-                (_now(), input_tokens, output_tokens))
-
-    def llm_usage_since(self, dt: datetime) -> tuple[int, int]:
-        # naive는 KST로 간주, aware는 KST로 변환해 저장 형식과 맞춘다.
-        dt = dt.replace(tzinfo=KST) if dt.tzinfo is None else dt.astimezone(KST)
-        row = self._conn.execute(
-            "SELECT COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o"
-            " FROM llm_usage WHERE ran_at>=?", (dt.isoformat(timespec="microseconds"),)
-        ).fetchone()
-        return int(row["i"]), int(row["o"])

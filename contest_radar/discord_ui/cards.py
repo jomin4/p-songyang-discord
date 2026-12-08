@@ -245,7 +245,8 @@ def build_backlog_posts(contests: list[Contest], today: date, min_days: int) -> 
             for i, (embeds, ls, names) in enumerate(groups)]
 
 
-def build_mention_batches(contests: list[Contest], role_ids: dict[Tag, int], min_fit: int) -> list[str]:
+def build_mention_batches(contests: list[Contest], role_ids: dict[Tag, int]) -> list[str]:
+    """분야 태그마다 그 역할을 멘션한다. 태그가 없는 공고(기타)는 멘션하지 않는다."""
     out: list[str] = []
     for tag in Tag:
         role = role_ids.get(tag)
@@ -253,7 +254,7 @@ def build_mention_batches(contests: list[Contest], role_ids: dict[Tag, int], min
             continue
         titles = [
             truncate(c.title, 100) for c in contests
-            if c.classification and tag in c.classification.tags and c.classification.fit_score >= min_fit
+            if c.classification and tag in c.classification.tags
         ]
         i = 0
         while i < len(titles):

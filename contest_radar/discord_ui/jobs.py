@@ -109,16 +109,6 @@ async def refresh_board_daily(bot: Any) -> None:
         await bot.log(f"#일정 보드 갱신 실패: {e!r}")
 
 
-def build_usage_report(input_tokens: int, output_tokens: int) -> str:
-    """요금은 계산하지 않는다(단가가 바뀔 수 있다)."""
-    return f"지난 7일 LLM 사용량: 입력 {input_tokens} / 출력 {output_tokens} 토큰"
-
-
-async def run_usage_report(bot: Any, now: datetime) -> None:
-    used_in, used_out = bot.repo.llm_usage_since(now - timedelta(days=7))
-    await bot.send_to_channel(CH_LOG, build_usage_report(used_in, used_out))
-
-
 # --- 공고 변경 반영 ---
 _CARD_STATUSES = ("posted", "confirmed", "closed")
 _DATE_KEYS = ("deadline", "event_start")

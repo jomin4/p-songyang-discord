@@ -7,7 +7,7 @@ IT 공모전·해커톤 공고를 여러 사이트에서 모아 디스코드 서
 1. [Discord Developer Portal](https://discord.com/developers/applications)에서 New Application.
 2. Bot 탭에서 토큰을 발급해 `.env`의 `DISCORD_TOKEN`에 넣는다.
 3. **특권 인텐트(Privileged Gateway Intents)는 필요 없다.** 봇은 `guilds` 인텐트만 쓴다. 모두 꺼 둔다.
-4. 서버 ID(개발자 모드를 켜고 서버 우클릭 > ID 복사)를 `GUILD_ID`에, Anthropic API 키를 `ANTHROPIC_API_KEY`에 넣는다.
+4. 서버 ID(개발자 모드를 켜고 서버 우클릭 > ID 복사)를 `GUILD_ID`에에 넣는다. 분류는 AI 없이 사이트 카테고리와 제목 키워드 규칙으로 하므로 API 키가 필요 없다.
 
 ## 2. 필요한 권한과 초대 URL
 
@@ -51,7 +51,7 @@ docker compose logs -f radar
 
 Docker 없이 실행: `pip install .` 후 `python -m contest_radar`. Python 3.12가 필요하다.
 
-환경 변수: `RADAR_ENV_FILE`(기본 `.env`), `RADAR_CONFIG`(기본 `config.yaml`), `DB_PATH`(기본 `data/radar.db`). `DISCORD_TOKEN`, `ANTHROPIC_API_KEY`, `GUILD_ID`, `DB_PATH`는 env 파일에서 먼저 읽고, 파일이 없거나 값이 비어 있으면 프로세스 환경 변수에서 읽는다(컨테이너는 compose의 `env_file`로 주입된다).
+환경 변수: `RADAR_ENV_FILE`(기본 `.env`), `RADAR_CONFIG`(기본 `config.yaml`), `DB_PATH`(기본 `data/radar.db`). `DISCORD_TOKEN`, `GUILD_ID`, `DB_PATH`는 env 파일에서 먼저 읽고, 파일이 없거나 값이 비어 있으면 프로세스 환경 변수에서 읽는다(컨테이너는 compose의 `env_file`로 주입된다).
 
 ## 5. 슬래시 명령
 
@@ -73,7 +73,6 @@ Docker 없이 실행: `pip install .` 후 `python -m contest_radar`. Python 3.12
 - `whitelist`: 관련 공고로 보는 단어
 - `excluded_categories`: 제외할 분류 (세미나, 교육 등)
 - `dedupe_threshold`: 제목 유사도(0~100)가 이 값 이상이면 같은 공고로 합친다
-- `mention_min_fit`: 이 적합도 점수 이상일 때만 역할을 멘션한다
 - `backlog_min_days`: 첫 실행 백로그에 올릴 공고의 최소 남은 일수
 - `ctftime_window_days`: CTFtime에서 앞으로 며칠 안의 대회를 가져올지
 

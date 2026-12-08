@@ -5,13 +5,12 @@ import os
 import sys
 from pathlib import Path
 
-import anthropic
 
 from contest_radar.collectors import build_collectors
 from contest_radar.config import load_settings, missing_required_env
 from contest_radar.db import Repo
 from contest_radar.discord_ui.bot import RadarBot
-from contest_radar.pipeline.classify import ClaudeClassifier
+from contest_radar.pipeline.rules import RuleClassifier
 
 
 def main() -> int:
@@ -27,9 +26,7 @@ def main() -> int:
     settings = load_settings(env_path, yaml_path)
     repo = Repo(settings.db_path)
     repo.init_schema()
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    classifier = ClaudeClassifier(client, repo)
-    bot = RadarBot(settings, repo, build_collectors(settings), classifier)
+    bot = RadarBot(settings, repo, build_collectors(settings), RuleClassifier())
     bot.run(settings.discord_token, log_handler=None)
     return 0
 

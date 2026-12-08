@@ -93,14 +93,12 @@ def test_excluded_line_truncates_long_title(contest):
     assert len(line) < 500 and line.startswith("가" * 99 + "…")
 
 
-def test_register_jobs_usage_report():
+
+
+def test_register_jobs_has_no_usage_report():
     sched = AsyncIOScheduler(timezone=KST)
 
     async def job() -> None: ...
 
-    register_jobs(sched, job, job, job, job)
-    j = {x.id: x for x in sched.get_jobs()}["usage_report"]
-    f = {x.name: str(x) for x in j.trigger.fields}
-    assert (f["day_of_week"], f["hour"], f["minute"]) == ("mon", "9", "10")
-    assert str(j.trigger.timezone) == "Asia/Seoul"
-    assert j.misfire_grace_time == 300 and j.coalesce is True
+    register_jobs(sched, job, job, job)
+    assert "usage_report" not in {x.id for x in sched.get_jobs()}

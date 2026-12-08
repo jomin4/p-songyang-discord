@@ -37,7 +37,6 @@ from contest_radar.discord_ui.jobs import (
     run_digest,
     run_reminders,
     run_status_tags,
-    run_usage_report,
 )
 from contest_radar.discord_ui.project_cmds import (
     POSTABLE_STATUSES,
@@ -67,7 +66,6 @@ CH_EXCLUDED = "제외된-공고"
 COLLECT_HOURS = (9, 13, 18, 22)
 REMINDER_CRON = {"hour": 9, "minute": 5}                      # 마감 리마인드
 DIGEST_CRON = {"day_of_week": "mon", "hour": 9, "minute": 0}  # 주간 다이제스트
-USAGE_REPORT_CRON = {"day_of_week": "mon", "hour": 9, "minute": 10}  # Task 15: 토큰 사용량 보고
 # 재시작·이벤트 루프 지연으로 놓친 실행은 5분 안이면 한 번만(밀린 것은 합쳐서) 돈다.
 JOB_OPTIONS = {"misfire_grace_time": 300, "coalesce": True}
 
@@ -123,8 +121,7 @@ def forum_tag_ids(names: Iterable[str], repo: Repo) -> list[int]:
 
 def register_jobs(scheduler: AsyncIOScheduler, collect: Callable[[], Awaitable[None]],
                   remind: Callable[[], Awaitable[None]],
-                  digest: Callable[[], Awaitable[None]],
-                  usage_report: Callable[[], Awaitable[None]] | None = None) -> None:
+                  digest: Callable[[], Awaitable[None]]) -> None:
     for h in COLLECT_HOURS:
         scheduler.add_job(collect, CronTrigger(hour=h, minute=0, timezone=KST),
                           id=f"collect_{h:02d}", replace_existing=True, **JOB_OPTIONS)
@@ -132,9 +129,6 @@ def register_jobs(scheduler: AsyncIOScheduler, collect: Callable[[], Awaitable[N
                       id="reminder", replace_existing=True, **JOB_OPTIONS)
     scheduler.add_job(digest, CronTrigger(**DIGEST_CRON, timezone=KST),
                       id="digest", replace_existing=True, **JOB_OPTIONS)
-    if usage_report is not None:
-        scheduler.add_job(usage_report, CronTrigger(**USAGE_REPORT_CRON, timezone=KST),
-                          id="usage_report", replace_existing=True, **JOB_OPTIONS)
 
 
 # --- 봇 ---
@@ -171,8 +165,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         self.tree.add_command(make_alert_command(self.repo), guild=guild)
         self.tree.on_error = self._on_app_command_error
         await self.tree.sync(guild=guild)
-        register_jobs(self.scheduler, self.run_and_publish, self.remind, self.digest,
-                      self.usage_report)
+        register_jobs(self.scheduler, self.run_and_publish, self.remind, self.digest)
         self.scheduler.start()
 
     async def close(self) -> None:
@@ -257,13 +250,6 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             logger.exception("주간 다이제스트 실행 실패")
             await self.log(f"주간 다이제스트 실행 실패: {e!r}")
 
-    async def usage_report(self) -> None:
-        try:
-            await run_usage_report(self, datetime.now(KST))
-        except Exception as e:
-            logger.exception("사용량 보고 실패")
-            await self.log(f"사용량 보고 실패: {e!r}")
-
     async def post_thread_note(self, contest_id: int, text: str) -> None:
         """카드 스레드에 변경 댓글을 단다(멘션 없음)."""
         c = self.repo.get(contest_id)
@@ -291,7 +277,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
             await self.log(f"공고 #{contest_id} 스레드 태그 반영 실패: {e!r}")
 
     async def publish_manually(self, contest_id: int) -> bool:
-        """`/공모전 게시`: 정상 게시와 같은 멘션 규칙(적합도 기준, 역할별 묶음)을 쓴다.
+        """`/공모전 게시`: 정상 게시와 같은 멘션 규칙(분야 역할별 묶음)을 쓴다.
         이미 게시돼 있으면(동시에 들어온 다른 게시 포함) 아무것도 하지 않고 False."""
         if not await self.post_contest(contest_id):
             return False
@@ -402,8 +388,7 @@ class RadarBot(DiscordProjectOps, commands.Bot):
         await self._send_mentions(posted)
 
     async def _send_mentions(self, posted: list[Contest]) -> None:
-        batches = build_mention_batches(posted, role_ids_from_kv(self.repo),
-                                        self.settings.mention_min_fit)
+        batches = build_mention_batches(posted, role_ids_from_kv(self.repo))
         if batches:
             ch = await self._channel(CH_ALERT)
             for msg in batches:

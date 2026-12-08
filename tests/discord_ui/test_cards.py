@@ -92,15 +92,19 @@ def test_thread_title(contest):
     assert len(thread_title(replace(contest, title="가" * 300))) <= 100
 
 
-def test_mentions_respect_min_fit(contest):
-    hi, lo = with_cls(contest, tags=[Tag.SECURITY], fit_score=80), with_cls(contest, tags=[Tag.SECURITY], fit_score=50)
-    out = build_mention_batches([hi, lo], {Tag.SECURITY: 99}, 70)
-    assert out == [f"<@&99> 새 공고 1건: {hi.title}"]
+def test_mentions_ignore_fit_score(contest):
+    hi, lo = with_cls(contest, tags=[Tag.SECURITY], fit_score=80), with_cls(contest, tags=[Tag.SECURITY], fit_score=0)
+    out = build_mention_batches([hi, lo], {Tag.SECURITY: 99})
+    assert out == [f"<@&99> 새 공고 2건: {hi.title}, {lo.title}"]
+
+
+def test_untagged_contest_not_mentioned(contest):
+    assert build_mention_batches([with_cls(contest, tags=[])], {t: 1 for t in Tag}) == []
 
 
 def test_mentions_split_long(contest):
     c = replace(contest, title="가" * 150)
-    out = build_mention_batches([c] * 30, {Tag.SECURITY: 99}, 70)
+    out = build_mention_batches([c] * 30, {Tag.SECURITY: 99})
     assert len(out) > 1 and all(len(m) <= 2000 for m in out)
 
 

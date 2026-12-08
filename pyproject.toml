@@ -11,7 +11,6 @@ dependencies = [
     "APScheduler>=3.11,<4",
     "httpx",
     "selectolax",
-    "anthropic",
     "pydantic>=2",
     "PyYAML",
     "rapidfuzz",

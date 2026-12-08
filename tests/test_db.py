@@ -129,35 +129,11 @@ def test_project_lifecycle(repo, raw):
     assert repo.get_project_by_channel(1) is None
 
 
-def test_llm_usage_since(repo):
-    repo.add_llm_usage(10, 5)
-    repo.add_llm_usage(1, 2)
-    assert repo.llm_usage_since(datetime.now(KST) - timedelta(hours=1)) == (11, 7)
-    assert repo.llm_usage_since(datetime.now(KST) + timedelta(hours=1)) == (0, 0)
-
-
 def test_fixtures_status(repo, posted_id, confirmed_id, contest_id, posted_id_deadline_in_7_days):
     assert repo.get(posted_id).status == "posted"
     assert repo.get(confirmed_id).status == "confirmed"
     assert repo.get(contest_id).status == "stored"
     assert repo.get(posted_id_deadline_in_7_days).deadline == date(2026, 12, 12)
-
-
-def test_llm_usage_since_handles_naive_and_aware():
-    from datetime import datetime, timedelta, timezone
-
-    from contest_radar.core.dates import KST
-    from contest_radar.db import Repo
-
-    r = Repo(":memory:")
-    r.init_schema()
-    r.add_llm_usage(10, 5)
-    now_kst = datetime.now(KST)
-    past_utc = (now_kst - timedelta(hours=1)).astimezone(timezone.utc)
-    future_utc = (now_kst + timedelta(hours=1)).astimezone(timezone.utc)
-    assert r.llm_usage_since(past_utc) == (10, 5)
-    assert r.llm_usage_since(future_utc) == (0, 0)
-    assert r.llm_usage_since(now_kst.replace(tzinfo=None) - timedelta(hours=1)) == (10, 5)
 
 
 def test_recent_contests(repo, raw):

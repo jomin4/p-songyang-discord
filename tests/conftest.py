@@ -27,7 +27,7 @@ def _no_real_waiting(request, monkeypatch):
 @pytest.fixture
 def settings() -> Settings:
     return Settings(
-        discord_token="t", anthropic_api_key="k", guild_id=1,
+        discord_token="t", guild_id=1,
         blacklist=["포스터", "디자인 공모", "수기", "글쓰기", "에세이", "시 공모", "영상", "UCC",
                    "숏폼", "마케팅", "서포터즈", "기자단", "사진", "슬로건", "네이밍", "캐릭터",
                    "웹툰", "캘리그라피", "홍보대사"],

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from contest_radar.core.dates import KST
-from contest_radar.discord_ui.jobs import apply_updates, build_usage_report, run_usage_report
+from contest_radar.discord_ui.jobs import apply_updates
 from contest_radar.discord_ui.project_cmds import can_post_manually
 from contest_radar.discord_ui.setup_cmd import ALERT_ROLES, role_changes
 
@@ -107,19 +107,6 @@ def test_role_changes_only_touch_alert_roles():
     add, remove = role_changes({"AI·데이터", "보안·CTF"}, {"보안·CTF", "게임", "운영자"})
     assert (add, remove) == ({"AI·데이터"}, {"게임"})
     assert role_changes({"운영자"}, {"운영자"}) == (set(), set())
-
-
-def test_usage_report_text():
-    assert build_usage_report(1200, 340) == "지난 7일 LLM 사용량: 입력 1200 / 출력 340 토큰"
-
-
-async def test_run_usage_report_sums_last_seven_days(fake_bot, repo):
-    repo.add_llm_usage(100, 10)
-    repo.add_llm_usage(50, 5)
-    await run_usage_report(fake_bot, datetime.now(KST) + timedelta(days=1))
-    assert fake_bot.sent["봇-로그"] == ["지난 7일 LLM 사용량: 입력 150 / 출력 15 토큰"]
-    await run_usage_report(fake_bot, datetime.now(KST) + timedelta(days=8))
-    assert fake_bot.sent["봇-로그"][-1] == "지난 7일 LLM 사용량: 입력 0 / 출력 0 토큰"
 
 
 async def test_rename_failure_still_posts_note_and_moves_event(fake_bot, repo, confirmed_id):
