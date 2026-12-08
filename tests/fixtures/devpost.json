@@ -1,0 +1,177 @@
+{
+ "hackathons": [
+  {
+   "id": 31572,
+   "title": "Codegeist 2026: Build with context. Ship with confidence.",
+   "displayed_location": {
+    "icon": "globe",
+    "location": "Online"
+   },
+   "open_state": "open",
+   "thumbnail_url": "//d112y698adiu2z.cloudfront.net/photos/production/challenge_thumbnails/005/624/479/datas/medium_square.png",
+   "analytics_identifier": "Codegeist 2026: Build with context. Ship with confidence. (31572)",
+   "url": "https://codegeist2026.devpost.com/",
+   "time_left_to_submission": "17 days left",
+   "submission_period_dates": "Oct 27 - Dec 22, 2026",
+   "themes": [
+    {
+     "id": 6,
+     "name": "Machine Learning/AI"
+    },
+    {
+     "id": 21,
+     "name": "Enterprise"
+    },
+    {
+     "id": 11,
+     "name": "Productivity"
+    }
+   ],
+   "prize_amount": "$<span data-currency-value>120,000</span>",
+   "prizes_counts": {
+    "cash": 7,
+    "other": 1
+   },
+   "registrations_count": 7618,
+   "featured": false,
+   "organization_name": "Atlassian",
+   "winners_announced": false,
+   "submission_gallery_url": "https://codegeist2026.devpost.com/project-gallery",
+   "start_a_submission_url": "https://codegeist2026.devpost.com/challenges/start_a_submission",
+   "invite_only": false,
+   "eligibility_requirement_invite_only_description": null,
+   "managed_by_devpost_badge": true
+  },
+  {
+   "id": 32026,
+   "title": "Open Agentic Web Challenge",
+   "displayed_location": {
+    "icon": "globe",
+    "location": "Online"
+   },
+   "open_state": "open",
+   "thumbnail_url": "//d112y698adiu2z.cloudfront.net/photos/production/challenge_thumbnails/005/839/029/datas/medium_square.png",
+   "analytics_identifier": "Open Agentic Web Challenge (32026)",
+   "url": "https://cognizant-agenticweb.devpost.com/",
+   "time_left_to_submission": "about 1 month left",
+   "submission_period_dates": "Nov 11, 2026 - Jan 11, 2027",
+   "themes": [
+    {
+     "id": 6,
+     "name": "Machine Learning/AI"
+    },
+    {
+     "id": 25,
+     "name": "Web"
+    },
+    {
+     "id": 13,
+     "name": "Social Good"
+    }
+   ],
+   "prize_amount": "$<span data-currency-value>10,000</span>",
+   "prizes_counts": {
+    "cash": 3,
+    "other": 1
+   },
+   "registrations_count": 3414,
+   "featured": false,
+   "organization_name": "Cognizant",
+   "winners_announced": false,
+   "submission_gallery_url": "https://cognizant-agenticweb.devpost.com/project-gallery",
+   "start_a_submission_url": "https://cognizant-agenticweb.devpost.com/challenges/start_a_submission",
+   "invite_only": false,
+   "eligibility_requirement_invite_only_description": null,
+   "managed_by_devpost_badge": false
+  },
+  {
+   "id": 31893,
+   "title": "Twilio Voice AI Hackathon",
+   "displayed_location": {
+    "icon": "globe",
+    "location": "Online"
+   },
+   "open_state": "open",
+   "thumbnail_url": "//d112y698adiu2z.cloudfront.net/photos/production/challenge_thumbnails/005/786/948/datas/medium_square.png",
+   "analytics_identifier": "Twilio Voice AI Hackathon (31893)",
+   "url": "https://twilio.devpost.com/",
+   "time_left_to_submission": "about 2 months left",
+   "submission_period_dates": "Dec 01, 2026 - Jan 25, 2027",
+   "themes": [
+    {
+     "id": 6,
+     "name": "Machine Learning/AI"
+    },
+    {
+     "id": 10,
+     "name": "Communication"
+    },
+    {
+     "id": 8,
+     "name": "Voice skills"
+    }
+   ],
+   "prize_amount": "$<span data-currency-value>30,000</span>",
+   "prizes_counts": {
+    "cash": 5,
+    "other": 0
+   },
+   "registrations_count": 1037,
+   "featured": false,
+   "organization_name": "Twilio",
+   "winners_announced": false,
+   "submission_gallery_url": "https://twilio.devpost.com/project-gallery",
+   "start_a_submission_url": "https://twilio.devpost.com/challenges/start_a_submission",
+   "invite_only": false,
+   "eligibility_requirement_invite_only_description": null,
+   "managed_by_devpost_badge": true
+  },
+  {
+   "id": 32024,
+   "title": "Relate by Neo4j Hackathon",
+   "displayed_location": {
+    "icon": "globe",
+    "location": "Online"
+   },
+   "open_state": "open",
+   "thumbnail_url": "//d112y698adiu2z.cloudfront.net/photos/production/challenge_thumbnails/005/838/437/datas/medium_square.png",
+   "analytics_identifier": "Relate by Neo4j Hackathon (32024)",
+   "url": "https://relate.devpost.com/",
+   "time_left_to_submission": "7 days left",
+   "submission_period_dates": "Nov 11 - Dec 11, 2026",
+   "themes": [
+    {
+     "id": 28,
+     "name": "Databases"
+    },
+    {
+     "id": 6,
+     "name": "Machine Learning/AI"
+    },
+    {
+     "id": 11,
+     "name": "Productivity"
+    }
+   ],
+   "prize_amount": "$<span data-currency-value>0</span>",
+   "prizes_counts": {
+    "cash": 0,
+    "other": 3
+   },
+   "registrations_count": 1343,
+   "featured": false,
+   "organization_name": "Neo4j",
+   "winners_announced": false,
+   "submission_gallery_url": "https://relate.devpost.com/project-gallery",
+   "start_a_submission_url": "https://relate.devpost.com/challenges/start_a_submission",
+   "invite_only": false,
+   "eligibility_requirement_invite_only_description": null,
+   "managed_by_devpost_badge": false
+  }
+ ],
+ "meta": {
+  "total_count": 160,
+  "per_page": 9,
+  "fuzzy": false
+ }
+}

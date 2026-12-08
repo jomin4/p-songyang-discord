@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contest-radar"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "discord.py>=2.6",  # ui.Label(모달 입력 라벨)
+    "APScheduler>=3.11,<4",
+    "httpx",
+    "selectolax",
+    "pydantic>=2",
+    "PyYAML",
+    "rapidfuzz",
+    "tzdata",  # ZoneInfo("Asia/Seoul")용, 시스템 tz 데이터가 없는 이미지 대비
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "respx", "playwright"]  # playwright: scripts/snapshot_sources.py 전용
+
+[tool.setuptools]
+packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "contest_radar.collectors", "contest_radar.discord_ui", "contest_radar.assets"]
+
+[tool.setuptools.package-data]
+"contest_radar.assets" = ["placeholders/*.png"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["real_robots: robots.txt 확인을 끄지 않는다(기본은 전부 허용)"]

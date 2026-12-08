@@ -1,0 +1,108 @@
+{
+ "data": {
+  "activities": {
+   "totalCount": 22,
+   "nodes": [
+    {
+     "id": "369273",
+     "title": "Curieus Biosimulation Exercise 2027 (CUBE 2027) 참가자 모집",
+     "organizationName": "커넥츠",
+     "recruitStartAt": 1796310000000,
+     "recruitCloseAt": 1798729199999,
+     "categories": [
+      {
+       "id": "35",
+       "name": "과학/공학"
+      },
+      {
+       "id": "37",
+       "name": "전시/페스티벌"
+      }
+     ],
+     "benefits": [
+      {
+       "name": "상장 수여"
+      }
+     ],
+     "detailText": {
+      "text": "<p>■ Curieus Biosimulation Exercise 2026 (CUBE 2026) 참가자 모집</p><p>Curieus Biosimulation Exercise 2027(CUBE 2027)은 AI와 전산생물학, 구조생물학 도구를 활용해 실제 신약개발 문제를 풀어보는 AI 신약 설계 공모전입니다. 참가자는 소분자·단백질·항체 관련 과제에 도전하고, 데이터 분석을 바탕으로 어떤 후보를 선택하거나 어떻게 설계를 바꿨는지 그 근거를 제시합니다.</p><p><br></p><p>■ 공모 주제</p><p>[루키 리그]</p><p>① 종양 단백질에 결합하는 약물 후보 고르기</p><p>② 열에 대한 내성을 갖는 단백질 만들기</p><p>③ 항원과 항체가 결합하는 위치 찾기</p><p>④ 알파벳 모양으로 단백질 설계하기</p><p><br></p><p>[챌린지 리그]</p><p>① 선택성을 갖는 약물 설계하기</p><p>② 교차 반응성을 갖는 분자 설계하기</p><p>③ 항체를 나노바디로 전환하기</p><p>④ 이중항체 링커를 검증하기</p><p><br></p><p>■ 참가자격</p><p>① 루키 리그 : 고등학생 이하</p><p>② 챌린지 리그 : 대학생 이상 (대학원생, 연구자, 일반인 포함)</p><p><br></p><p>- 루키 리그 참가자는 지도교사의 조언을 받을 수 있으며, 분석과 보고서 작성은 참가자가 직접 수행합니다.</p>"
+     }
+    },
+    {
+     "id": "369171",
+     "title": "2026 LangChain Personal Agent Hackathon",
+     "organizationName": "(주)인공지능팩토리",
+     "recruitStartAt": 1796569200000,
+     "recruitCloseAt": 1797865199999,
+     "categories": [
+      {
+       "id": "28",
+       "name": "기획/아이디어"
+      },
+      {
+       "id": "35",
+       "name": "과학/공학"
+      }
+     ],
+     "benefits": [
+      {
+       "name": "기타"
+      }
+     ],
+     "detailText": {
+      "text": "<h2 style=\"box-sizing: border-box; border: 0px solid rgb(224, 224, 224); margin: 0px; padding: 0px; outline-color: oklab(0.772411 0.0720571 0.157082 / 0.5); font-size: 18px; margin-block: 8px; line-height: 1.4; --tw-font-weight: 600; color: rgb(26, 26, 26); font-family: &quot;Pretendard Variable&quot;, Pretendard, -apple-system, BlinkMacSystemFont, &quot;Apple SD Gothic Neo&quot;, &quot;Noto Sans KR&quot;, sans-serif; background-color: rgb(255, 255, 255);\"><span style=\"box-sizing: border-box; border: 0px solid rgb(224, 224, 224); margin: 0px; padding: 0px; outline-color: oklab(0.772411 0.0720571 0.157082 / 0.5); --tw-font-weight: 600;\">⚠️ 참가 신청 안내 (필수)</span></h2><p style=\"box-sizing: border"
+     }
+    },
+    {
+     "id": "368794",
+     "title": "[HACK:ON] AI 게임 해커톤 2026, 로블록스·마인크래프트로 우리 동네 축제 만들기",
+     "organizationName": "해커온",
+     "recruitStartAt": 1796223600000,
+     "recruitCloseAt": 1797087599999,
+     "categories": [
+      {
+       "id": "35",
+       "name": "과학/공학"
+      },
+      {
+       "id": "30",
+       "name": "사진/영상/UCC"
+      }
+     ],
+     "benefits": [
+      {
+       "name": "기타"
+      }
+     ],
+     "detailText": {
+      "text": "<p><span style=\"font-size: 12px;\"><b>[HACK:ON] AI 게임 해커톤 2026, 로블록스·마인크래프트로 우리 동네 축제 만들기</b></span></p><p><span style=\"font-size: 12px;\"><br></span></p><p><span style=\"font-size: 12px;\">로블록스나 마인크래프트 가운데 하나로, AI를 써서 한국의 동네와 축제를 담은 월드나 게임을 만드는 온라인 해커톤입니다.</span></p><p><span style=\"font-size: 12px;\"><br></span></p><p><span style=\"font-size: 12px;\">진행: 온라인, 개인전, 참가비 없음</span></p><p><span style=\"font-size: 12px;\"><br></span></p><p><span style=\"font-size: 12px;\">제출 마감: 2026년 12월 12일(토) 23:59</span></p><p><span style=\"font-size: 12px;\"><br></span></p><p><span style=\"font-size: 12px;\">결과 발표: 12월 19일까지</span></p><p><span style=\"font-size: 12px;\"><br></span></p><p><span style=\"font-size: 12px;\">내는 것: "
+     }
+    },
+    {
+     "id": "368664",
+     "title": "Scientific Figure 학생상 과학 논문 그림 공모",
+     "organizationName": "Scientific Figure",
+     "recruitStartAt": 1796137200000,
+     "recruitCloseAt": 1802703599999,
+     "categories": [
+      {
+       "id": "35",
+       "name": "과학/공학"
+      }
+     ],
+     "benefits": [
+      {
+       "name": "기타"
+      },
+      {
+       "name": "상장 수여"
+      }
+     ],
+     "detailText": {
+      "text": "<div align=\"\" style=\"\"><p>■ 공모명</p><p>Scientific Figure 학생상 과학 논문 그림 공모</p><p><br></p><p>■ 참가 자격</p><p>학사, 석사, 박사 과정 재학생</p><p>이공계 및 의학 계열 전 분야</p><p>전 세계 모든 대학</p><p><br></p><p>■ 제출할 것</p><p>그림 한 장, 발표한 곳, 학교 이메일.</p><p>과학, 공학, 의학 어느 분야든 가능합니다. 논문, 프리프린트, 학위논문, 그리고 대학 사이트, 개인 사이트, Medium, Substack에 올린 글 모두 인정됩니다.</p><p><br></p><p>■ 시상 내역</p><p>9명의 학생이 세 등급으로 수상합니다.</p><p>Amazon.com 카드를 쓸 수 없는 곳에서는 $200를 현지 기프트 카드나 PayPal로 지급합니다.</p><p>- 최우수상 · 1명 수상 : $200 + Pro 6개월</p><p>- 우수상 · 3명 수상 : Pro 6개월</p><p>- 장려상 · 5명 수상 : Pro 1개월</p><p><br></p><p>■ 주요 일정</p><p>2026. 11. 19. : 접수 시작</p><p>2027. 2. 15. : 링크 제출 마감일, 태평양 시간 23:59</p><p>2027. 3. 15. : 이 페이지에 수상자 발표</p><p>2027. 3. 31. : 상품 지급</p><p><b"
+     }
+    }
+   ]
+  }
+ }
+}
