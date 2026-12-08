@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "respx"]
+dev = ["pytest", "pytest-asyncio", "respx", "playwright"]  # playwright: scripts/snapshot_sources.py 전용
 
 [tool.setuptools]
 packages = ["contest_radar", "contest_radar.core", "contest_radar.pipeline", "contest_radar.collectors", "contest_radar.discord_ui", "contest_radar.assets"]
