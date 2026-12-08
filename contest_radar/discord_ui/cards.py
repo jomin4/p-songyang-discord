@@ -21,7 +21,6 @@ from contest_radar.models import (
     TAG_LABELS,
     Contest,
     Tag,
-    effective_deadline,
 )
 
 SOURCE_NAMES = {
@@ -64,8 +63,7 @@ def _fmt_date(d: date | None) -> str:
 
 
 def _event_text(c: Contest) -> str:
-    cl = c.classification
-    start = c.event_start or (cl.event_date if cl else None)
+    start = c.event_start
     if start is None:
         return "-"
     if c.event_end and c.event_end != start:
@@ -78,7 +76,7 @@ def _is_event(c: Contest) -> bool:
 
 
 def _prize(c: Contest) -> str | None:
-    return (c.classification.prize if c.classification else None) or c.prize_text
+    return c.prize_text
 
 
 def _place(c: Contest) -> str | None:
@@ -91,7 +89,7 @@ def _build(c: Contest, responses: list[Response], today: date, channel_id: int |
            desc_limit: int, field_limit: int) -> discord.Embed:
     cl = c.classification
     tags = cl.tags if cl else []
-    deadline = effective_deadline(c)
+    deadline = c.deadline
     labels = " · ".join(TAG_LABELS[t] for t in tags) or ETC_LABEL
     event = _is_event(c)
     head_parts = ([f"🎤 {EVENT_LABEL}"] if event else []) + [labels, dday(deadline, today)]
@@ -156,7 +154,7 @@ def forum_tag_names(c: Contest, today: date) -> list[str]:
     if c.status == "confirmed":
         names.append(CONFIRMED_LABEL)
     elif c.status == "posted":
-        deadline = effective_deadline(c)
+        deadline = c.deadline
         if deadline is not None and 0 <= (deadline - today).days <= SOON_DAYS:
             names.append(SOON_LABEL)
     if _is_event(c):
@@ -171,13 +169,13 @@ def forum_tag_names(c: Contest, today: date) -> list[str]:
 
 
 def thread_title(c: Contest) -> str:
-    prefix = f"[{dday(effective_deadline(c), today_kst())}] "
+    prefix = f"[{dday(c.deadline, today_kst())}] "
     return prefix + truncate(c.title, 100 - len(prefix))
 
 
 def _backlog_order(c: Contest) -> tuple[date, int]:
     """마감 가까운 순, 같으면 id 순. 백로그에는 마감이 있는 공고만 들어온다."""
-    return (effective_deadline(c) or date.max, c.id)
+    return (c.deadline or date.max, c.id)
 
 
 def chunk_text(lines: list[str], header: str = "") -> list[str]:
@@ -208,7 +206,7 @@ def build_poster_card(c: Contest, today: date) -> discord.Embed:
     cl = c.classification
     tags = cl.tags if cl else []
     color = TAG_COLOR[tags[0]] if tags else discord.Color.default().value
-    parts = [f"마감 {dday(effective_deadline(c), today)}"]
+    parts = [f"마감 {dday(c.deadline, today)}"]
     prize = _prize(c)
     if prize:
         parts.append(f"상금 {truncate(prize, 100)}")
@@ -231,12 +229,12 @@ def _list_line(c: Contest, today: date) -> str:
     tags = c.classification.tags if c.classification else []
     tag = TAG_LABELS[tags[0]] if tags else "-"
     return (f"`#{c.id}` [{tag}] {truncate(c.title, 80)} · "
-            f"마감 {dday(effective_deadline(c), today)}")
+            f"마감 {dday(c.deadline, today)}")
 
 
 def build_backlog_posts(contests: list[Contest], today: date, min_days: int) -> list[BacklogPost]:
     keep = [c for c in contests
-            if (d := effective_deadline(c)) is not None and (d - today).days >= min_days]
+            if (d := c.deadline) is not None and (d - today).days >= min_days]
     keep.sort(key=_backlog_order)
     if not keep:
         return [BacklogPost(BACKLOG_HEADER, [])]

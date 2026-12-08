@@ -5,7 +5,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class Tag(StrEnum):
@@ -84,19 +84,9 @@ class RawContest:
 
 
 class Classification(BaseModel):
-    is_it: bool
-    tags: list[Tag]
-    summary: list[str] = Field(max_length=3)
-    deadline: date | None = None
-    event_date: date | None = None
-    submission_date: date | None = None
-    prize: str | None = None
-    team_size: str | None = None
-    eligibility: str | None = None
+    """규칙 분류 결과(pipeline/rules.py). 예전 AI 분류가 남긴 다른 키는 읽을 때 무시된다."""
+    tags: list[Tag] = []
     format: Literal["online", "offline", "hybrid"] | None = None
-    # 예전 AI 분류 결과도 읽을 수 있게 기본값을 둔다(규칙 분류는 채우지 않는다).
-    fit_score: int = Field(default=0, ge=0, le=100)
-    reason: str = ""
     kind: Literal["contest", "event"] = "contest"
 
 
@@ -131,8 +121,3 @@ class Contest:
     image_url: str | None = None
     popularity: str | None = None
     location: str | None = None
-
-
-def effective_deadline(c: Contest) -> date | None:
-    """공고의 마감, 없으면 분류 결과의 마감. 카드·스레드 제목·백로그·다이제스트·리마인드가 함께 쓴다."""
-    return c.deadline or (c.classification.deadline if c.classification else None)

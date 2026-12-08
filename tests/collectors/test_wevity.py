@@ -1,6 +1,5 @@
 from datetime import date
 
-import pytest
 from conftest import fixture_text
 
 from contest_radar.collectors import wevity

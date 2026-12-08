@@ -1,7 +1,6 @@
 import json
 from datetime import date
 
-import pytest
 from conftest import fixture_json
 
 from contest_radar.collectors.base import REGISTRY, make_client

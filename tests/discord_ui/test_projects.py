@@ -34,7 +34,7 @@ def _fixed_now(monkeypatch):
 
 def _classify(repo, cid, tags=(Tag.SECURITY,)):
     repo.set_classification(cid, Classification(
-        is_it=True, tags=list(tags), summary=["요약 한 줄"], fit_score=80, reason="적합"))
+        tags=list(tags)))
 
 
 # --- 순수 함수 ---
@@ -69,7 +69,7 @@ def test_overwrites_plan():
 
 
 def test_kickoff_message(contest):
-    c = with_cls(replace(contest, prize_text=None), summary=["보안 대회"], prize="300만원")
+    c = replace(contest, prize_text="300만원")
     msg = kickoff_message(c, DATES, [1, 2], roles={1: "보안"})
     assert c.title in msg and "300만원" in msg
     assert "보안 대회" not in msg  # 요약 줄은 없다
@@ -81,8 +81,7 @@ def test_kickoff_message(contest):
 
 
 def test_kickoff_message_long_values_stay_under_limit(contest):
-    c = with_cls(replace(contest, title="가" * 500, organizer="나" * 500),
-                 summary=["다" * 900] * 3, prize="라" * 900)
+    c = replace(contest, title="가" * 500, organizer="나" * 500, prize_text="라" * 900)
     msg = kickoff_message(c, replace(DATES, location="x" * 500), [1, 2, 3, 4])
     assert len(msg) <= 2000 and "- [ ] 최종 제출" in msg
 

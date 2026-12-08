@@ -13,7 +13,6 @@ from contest_radar.models import (
     Contest,
     ContestStatus,
     RawContest,
-    effective_deadline,
 )
 
 SCHEMA = """
@@ -73,11 +72,7 @@ CREATE TABLE IF NOT EXISTS reminders_sent (
     kind TEXT NOT NULL,
     PRIMARY KEY (contest_id, kind)
 );
-CREATE TABLE IF NOT EXISTS llm_usage (
-    ran_at TEXT NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL
-);
+DROP TABLE IF EXISTS llm_usage;
 """
 
 _DATE_COLS = {"deadline", "event_start", "event_end"}
@@ -308,7 +303,7 @@ class Repo:
         out: list[tuple[Contest, int, str]] = []
         for row in rows:
             c = self._contest(row)
-            deadline = effective_deadline(c)
+            deadline = c.deadline
             if deadline is None:
                 continue
             days = (deadline - today).days

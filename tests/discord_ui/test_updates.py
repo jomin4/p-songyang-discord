@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from contest_radar.core.dates import KST
 from contest_radar.discord_ui.jobs import apply_updates

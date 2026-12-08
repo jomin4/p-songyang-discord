@@ -66,14 +66,7 @@ def contest(raw: RawContest) -> Contest:
     return Contest(
         **vars(raw),
         id=1,
-        classification=Classification(
-            is_it=True,
-            tags=[Tag.SECURITY],
-            summary=["요약1"],
-            deadline=raw.deadline,
-            fit_score=80,
-            reason="적합",
-        ),
+        classification=Classification(tags=[Tag.SECURITY]),
         status="stored",
         forum_thread_id=None,
         card_message_id=None,
@@ -85,6 +78,7 @@ def contest(raw: RawContest) -> Contest:
 def with_cls(contest: Contest, **fields) -> Contest:
     """분류 필드만 바꾼 복사본."""
     assert contest.classification is not None
+    assert set(fields) <= set(Classification.model_fields), fields  # 없는 필드는 조용히 무시되므로 막는다
     return replace(contest, classification=contest.classification.model_copy(update=fields))
 
 

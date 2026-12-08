@@ -4,11 +4,9 @@ from pydantic import ValidationError
 from contest_radar.models import ALL_FORUM_TAGS, FORUM_TAG_EMOJI, TAG_LABELS, TAG_ROLE, Classification
 
 
-def test_classification_clamps():
+def test_classification_rejects_unknown_format():
     with pytest.raises(ValidationError):
-        Classification(is_it=True, tags=[], summary=["a"]*4, fit_score=50, reason="")
-    with pytest.raises(ValidationError):
-        Classification(is_it=True, tags=[], summary=[], fit_score=101, reason="")
+        Classification(tags=[], format="space")
 
 
 def test_tag_role_matches_labels():
@@ -20,12 +18,12 @@ def test_tag_role_matches_labels():
 def test_old_ai_json_still_loads():
     old = '{"is_it":true,"tags":["ai"],"summary":["a"],"fit_score":80,"reason":"r"}'
     c = Classification.model_validate_json(old)
-    assert c.kind == "contest" and c.fit_score == 80
+    assert c.kind == "contest" and c.tags == ["ai"] and not hasattr(c, "fit_score")
 
 
-def test_classification_defaults_without_ai_fields():
-    c = Classification(is_it=True, tags=[], summary=[])
-    assert c.fit_score == 0 and c.reason == "" and c.kind == "contest"
+def test_classification_defaults():
+    c = Classification()
+    assert c.tags == [] and c.format is None and c.kind == "contest"
 
 
 def test_forum_tags_include_event():

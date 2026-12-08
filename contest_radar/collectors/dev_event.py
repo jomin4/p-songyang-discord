@@ -7,7 +7,6 @@ from datetime import date
 import httpx
 
 from contest_radar.collectors.base import REGISTRY, polite_get
-from contest_radar.config import Settings
 from contest_radar.core.dates import parse_kr_range
 from contest_radar.core.text import truncate
 from contest_radar.models import RawContest

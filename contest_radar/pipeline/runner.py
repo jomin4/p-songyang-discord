@@ -10,7 +10,7 @@ from contest_radar.core.dates import KST
 from contest_radar.core.text import dedupe_key
 from contest_radar.db import Repo
 from contest_radar.models import Contest, RawContest
-from contest_radar.pipeline.classify import ClassificationError, Classifier
+from contest_radar.pipeline.classify import Classifier
 from contest_radar.pipeline.dedupe import find_duplicate
 from contest_radar.pipeline.prefilter import prefilter
 
@@ -91,20 +91,12 @@ async def run_collection(repo: Repo, collectors: list[Collector], classifier: Cl
             repo.log_fetch(collector.name, len(items), new_count, None)
 
     for contest in repo.pending_classification():
-        try:
-            cls = await classifier.classify(contest)
-        except ClassificationError:
-            continue  # pending_classification으로 남겨 다음 실행에서 재시도
-        repo.set_classification(contest.id, cls)
-        if cls.is_it:
-            if _is_backlog(repo, contest, result.first_run):
-                repo.set_status(contest.id, "stored")
-            else:
-                repo.set_status(contest.id, "ready")  # 게시는 봇이 ready 전체를 대상으로 한다
-                result.new_posts.append(contest.id)
+        repo.set_classification(contest.id, await classifier.classify(contest))
+        if _is_backlog(repo, contest, result.first_run):
+            repo.set_status(contest.id, "stored")
         else:
-            repo.set_status(contest.id, "excluded")
-            result.excluded.append(contest.id)
+            repo.set_status(contest.id, "ready")  # 게시는 봇이 ready 전체를 대상으로 한다
+            result.new_posts.append(contest.id)
 
     if result.first_run and any_succeeded:
         repo.kv_set(FIRST_RUN_CUTOFF_KEY,

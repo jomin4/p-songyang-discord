@@ -1,7 +1,6 @@
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date
 
-from contest_radar.core.dates import KST
 
 from contest_radar.models import Classification, Tag
 
@@ -52,16 +51,6 @@ def test_reminder_d3_window_without_d7_sends_only_d3(repo, raw):
     assert _cands(repo, date(2026, 12, 11)) == []
 
 
-def test_reminder_uses_classification_deadline_fallback(repo, raw):
-    cid = repo.insert_contest(replace(raw, deadline=None), "k")
-    repo.set_classification(cid, Classification(is_it=True, tags=[Tag.AI], summary=[],
-                                                deadline=date(2026, 12, 12), fit_score=80,
-                                                reason="r"))
-    repo.set_status(cid, "posted")
-    repo.upsert_response(cid, 1, "join", None)
-    assert _cands(repo, date(2026, 12, 5)) == [(cid, 7, "d7")]
-
-
 def test_reminder_skips_confirmed_and_no_joiners(repo, raw):
     a = repo.insert_contest(replace(raw, deadline=date(2026, 12, 8)), "a")
     repo.set_status(a, "confirmed")
@@ -97,7 +86,7 @@ def test_insert_get_roundtrip_and_find(repo, raw):
 def test_classification_post_and_pending(repo, raw):
     cid = repo.insert_contest(raw, "k")
     assert [c.id for c in repo.pending_classification()] == [cid]
-    cls = Classification(is_it=True, tags=[Tag.AI], summary=["a"], fit_score=70, reason="r")
+    cls = Classification(tags=[Tag.AI])
     repo.set_classification(cid, cls)
     repo.set_status(cid, "stored")
     repo.set_post(cid, 11, 22)

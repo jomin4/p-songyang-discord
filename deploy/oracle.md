@@ -34,7 +34,7 @@ docker compose version          # compose 플러그인 확인
 git clone <저장소 URL> contest-radar
 cd contest-radar
 cp .env.example .env
-nano .env            # DISCORD_TOKEN, ANTHROPIC_API_KEY, GUILD_ID 입력
+nano .env            # DISCORD_TOKEN, GUILD_ID 입력
 chmod 600 .env
 mkdir -p data
 ```

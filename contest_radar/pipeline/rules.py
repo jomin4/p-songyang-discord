@@ -66,9 +66,8 @@ def event_format(location: str | None) -> Literal["online", "offline"] | None:
 
 
 class RuleClassifier:
-    """외부 호출이 없어 실패하지 않는다. 제외는 사전필터가 맡으므로 is_it은 항상 True."""
+    """외부 호출이 없어 실패하지 않는다. 제외는 사전필터가 맡는다."""
 
     async def classify(self, raw: RawContest) -> Classification:
         kind = "event" if raw.source == "dev_event" and raw.category_hint in EVENT_KINDS else "contest"
-        return Classification(is_it=True, tags=field_tags(raw), summary=[],
-                              format=event_format(raw.location), kind=kind)
+        return Classification(tags=field_tags(raw), format=event_format(raw.location), kind=kind)

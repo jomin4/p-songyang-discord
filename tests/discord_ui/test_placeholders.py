@@ -35,7 +35,7 @@ def test_poster_card_placeholder_thumbnail(contest):
     c = replace(with_cls(contest, tags=[Tag.GAME]), image_url=None)
     assert build_poster_card(c, today).thumbnail.url == "attachment://game.png"
     none = replace(contest, classification=Classification(
-        is_it=True, tags=[], summary=["s"], fit_score=50, reason="r"), image_url=None)
+        tags=[]), image_url=None)
     assert build_poster_card(none, today).thumbnail.url == "attachment://etc.png"
     with_img = replace(contest, image_url="https://x.test/a.png")
     assert build_poster_card(with_img, today).thumbnail.url == "https://x.test/a.png"
@@ -51,8 +51,7 @@ def test_contest_embed_placeholder_thumbnail(contest):
 def test_backlog_posts_all_cards(contest):
     tags = [Tag.GAME, Tag.AI, Tag.WEBAPP]
     cs = [with_cls(replace(contest, id=i + 1, deadline=date(2026, 12, 30),
-                           image_url=None if i % 4 else "https://x.test/a.png"),
-                   fit_score=100 - i, tags=[tags[i % 3]]) for i in range(25)]
+                           image_url=None if i % 4 else "https://x.test/a.png"), tags=[tags[i % 3]]) for i in range(25)]
     posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
     assert sum(len(p.embeds) for p in posts) == 25
     assert all(p.embeds for p in posts)

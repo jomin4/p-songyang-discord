@@ -53,8 +53,7 @@ def test_event_format():
 async def test_classify_event_kind_and_defaults(raw):
     cls = await RuleClassifier().classify(
         r(raw, source="dev_event", title="AI 컨퍼런스 2026", category_hint="컨퍼런스", location="온라인"))
-    assert cls.is_it and cls.kind == "event" and cls.tags == [Tag.AI]
-    assert cls.format == "online" and cls.summary == [] and cls.fit_score == 0 and cls.reason == ""
+    assert cls.kind == "event" and cls.tags == [Tag.AI] and cls.format == "online"
 
 
 async def test_classify_contest_kind(raw):

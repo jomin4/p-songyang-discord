@@ -58,9 +58,7 @@ class FakeCollector:
 
 class FakeClassifier:
     async def classify(self, raw: RawContest) -> Classification:
-        is_it = "세미나" not in raw.title
-        return Classification(is_it=is_it, tags=[Tag.SECURITY], summary=["요약"],
-                              fit_score=90, reason="적합" if is_it else "IT 아님")
+        return Classification(tags=[Tag.SECURITY])
 
 
 async def make_bot(repo, settings, items):
@@ -100,8 +98,9 @@ async def test_first_run_posts_backlog_thread_only(repo, settings, raw):
 
 async def test_later_run_posts_cards_mentions_excluded(repo, settings, raw):
     repo.kv_set("first_run_done", "1")
-    seminar = replace(raw, source_url="u2", title="보안 세미나", organizer="다른곳")
-    bot, ch = await make_bot(repo, settings, [raw, seminar])
+    poster = replace(raw, source_url="u2", title="포스터 디자인 공모전", organizer="다른곳",
+                     category_hint=None, description="")
+    bot, ch = await make_bot(repo, settings, [raw, poster])
     await bot.run_and_publish()
     forum = ch["공모전-게시판"]
     assert len(forum.threads) == 1
@@ -112,7 +111,7 @@ async def test_later_run_posts_cards_mentions_excluded(repo, settings, raw):
     assert c.status == "posted" and c.forum_thread_id == 1000 and c.card_message_id == 5001
     alert = ch["알림"].sent
     assert len(alert) == 1 and alert[0][0].startswith("<@&77> 새 공고 1건") and alert[0][1].roles
-    assert ch["제외된-공고"].sent[0][0] == "보안 세미나 · Dev-Event · 사전필터 제외"
+    assert ch["제외된-공고"].sent[0][0] == "포스터 디자인 공모전 · Dev-Event · 사전필터 제외"
     assert ch["봇-로그"].sent[-1][0].startswith("수집 완료 · 가져옴 2 · 신규 1 · 제외 1")
 
 
@@ -178,8 +177,7 @@ async def test_updates_go_to_apply_updates(repo, settings, raw):
 
 def _classified(repo, raw, status, **kw):
     cid = repo.insert_contest(replace(raw, **kw), f"k{kw}")
-    repo.set_classification(cid, Classification(is_it=True, tags=[Tag.SECURITY], summary=["요약"],
-                                                fit_score=90, reason="적합"))
+    repo.set_classification(cid, Classification(tags=[Tag.SECURITY]))
     repo.set_status(cid, status)
     return cid
 
@@ -371,118 +369,3 @@ async def test_post_contest_tags_deadline_soon_immediately(repo, settings, raw):
     assert await bot.post_contest(cid)
     tags = ch["공모전-게시판"].threads[0]["applied_tags"]
     assert {t.id for t in tags} == {100, 200}
-
-
-async def test_apply_reclassify_refreshes_posted_cards_once(repo, settings, raw):
-    from contest_radar.pipeline.rules import RuleClassifier
-    cid = repo.insert_contest(raw, "k")
-    repo.set_status(cid, "posted")
-    repo.mark_posted(cid, 1000, 5001)
-    bot, _ = await make_bot(repo, settings, [])
-    bot.classifier = RuleClassifier()
-    edits, synced = [], []
-
-    async def edit_card(thread_id, message_id, *, embed, view, attachments=None):
-        edits.append((thread_id, message_id, embed))
-
-    async def sync_thread_tags(contest_id):
-        synced.append(contest_id)
-
-    bot.edit_card = edit_card  # type: ignore[method-assign]
-    bot.sync_thread_tags = sync_thread_tags  # type: ignore[method-assign]
-    await bot.apply_reclassify()
-    assert [(t, m) for t, m, _ in edits] == [(1000, 5001)] and synced == [cid]
-    assert "적합도" not in (edits[0][2].footer.text or "")
-    await bot.apply_reclassify()  # 두 번째는 아무것도 안 한다
-    assert len(edits) == 1 and synced == [cid]
-
-
-async def test_apply_reclassify_creates_missing_forum_tags_before_sync(repo, settings, raw, monkeypatch):
-    """'행사' 태그가 아직 없으면(옛 /설치) 태그를 먼저 만들고 기록한 뒤 스레드 태그를 맞춘다."""
-    import contest_radar.discord_ui.bot as bot_mod
-    from contest_radar.pipeline.rules import RuleClassifier
-    cid = repo.insert_contest(raw, "k")
-    repo.set_status(cid, "posted")
-    repo.mark_posted(cid, 1000, 5001)
-    bot, _ = await make_bot(repo, settings, [])
-    bot.classifier = RuleClassifier()
-    order: list[str] = []
-    guild = object()
-    monkeypatch.setattr(bot, "get_guild", lambda gid: guild)
-
-    async def rewrite(g, created, result):
-        assert g is guild
-        order.append("rewrite")
-
-    def record(g, r, created=None):
-        order.append("record")
-        r.kv_set("forumtag:행사", "300")
-
-    async def edit_card(*a, **k):
-        pass
-
-    async def sync_thread_tags(contest_id):
-        order.append("sync")
-
-    monkeypatch.setattr(bot_mod, "_rewrite_forum_tags", rewrite)
-    monkeypatch.setattr(bot_mod, "record_ids", record)
-    bot.edit_card = edit_card  # type: ignore[method-assign]
-    bot.sync_thread_tags = sync_thread_tags  # type: ignore[method-assign]
-    await bot.apply_reclassify()
-    assert order == ["rewrite", "record", "sync"]
-
-
-async def test_ensure_forum_tags_skips_when_event_tag_recorded(repo, settings, monkeypatch):
-    import contest_radar.discord_ui.bot as bot_mod
-    bot, _ = await make_bot(repo, settings, [])
-    repo.kv_set("forumtag:행사", "300")
-    called = []
-
-    async def rewrite(*a):
-        called.append(a)
-
-    monkeypatch.setattr(bot_mod, "_rewrite_forum_tags", rewrite)
-    await bot.ensure_forum_tags()
-    assert called == []
-
-
-async def test_apply_reclassify_continues_after_one_card_fails(repo, settings, raw, monkeypatch):
-    import contest_radar.discord_ui.bot as bot_mod
-    from contest_radar.pipeline.rules import RuleClassifier
-    ids = []
-    for i in range(2):
-        cid = repo.insert_contest(replace(raw, source_url=f"{raw.source_url}?{i}", title=f"{raw.title} {i}"), f"k{i}")
-        repo.set_status(cid, "posted")
-        repo.mark_posted(cid, 1000 + i, 5001 + i)
-        ids.append(cid)
-    bot, ch = await make_bot(repo, settings, [])
-    repo.kv_set("forumtag:행사", "300")
-    bot.classifier = RuleClassifier()
-    synced = []
-
-    async def refresh(b, contest_id):
-        if contest_id == ids[0]:
-            raise RuntimeError("boom")
-
-    async def sync_thread_tags(contest_id):
-        synced.append(contest_id)
-
-    monkeypatch.setattr(bot_mod, "refresh_contest_card", refresh)
-    bot.sync_thread_tags = sync_thread_tags  # type: ignore[method-assign]
-    await bot.apply_reclassify()
-    assert synced == [ids[1]]
-    assert any(f"#{ids[0]}" in m for m, _ in ch["봇-로그"].sent)
-
-
-async def test_reclassify_task_error_is_logged(repo, settings, caplog):
-    import asyncio
-    bot, _ = await make_bot(repo, settings, [])
-
-    async def boom():
-        raise RuntimeError("task boom")
-
-    task = asyncio.create_task(boom())
-    task.add_done_callback(bot._log_task_error)
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
-    assert "task boom" in caplog.text

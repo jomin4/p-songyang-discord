@@ -26,7 +26,7 @@ def test_embed_basics(contest):
 
 
 def test_embed_limits(contest):
-    c = with_cls(contest, summary=["가" * 3000], eligibility="나" * 3000, reason="다" * 3000, prize="라" * 3000)
+    c = replace(contest, prize_text="라" * 3000)
     c = replace(c, title="마" * 500)
     e = build_contest_embed(c, [Response(i, "join", "보안") for i in range(300)], date(2026, 12, 5), 5)
     assert len(e) <= 6000 and len(e.title) <= 256 and all(len(f.value) <= 1024 for f in e.fields)
@@ -52,8 +52,8 @@ def test_embed_color_and_format(contest):
 
 
 def test_card_shows_only_filled_fields(contest):
-    c = with_cls(replace(contest, prize_text=None, popularity=None, location=None, organizer=None,
-                         event_start=None, event_end=None), summary=["요약"], prize=None, event_date=None)
+    c = replace(contest, prize_text=None, popularity=None, location=None, organizer=None,
+                event_start=None, event_end=None)
     e = build_contest_embed(c, [], date(2026, 12, 5))
     names = [f.name for f in e.fields]
     assert names == ["접수 마감", "참여 희망 (0명)"]
@@ -128,8 +128,8 @@ def test_thread_title(contest):
     assert len(thread_title(replace(contest, title="가" * 300))) <= 100
 
 
-def test_mentions_ignore_fit_score(contest):
-    hi, lo = with_cls(contest, tags=[Tag.SECURITY], fit_score=80), with_cls(contest, tags=[Tag.SECURITY], fit_score=0)
+def test_mentions_batch_same_tag(contest):
+    hi, lo = with_cls(contest, tags=[Tag.SECURITY]), with_cls(replace(contest, id=2), tags=[Tag.SECURITY])
     out = build_mention_batches([hi, lo], {Tag.SECURITY: 99})
     assert out == [f"<@&99> 새 공고 2건: {hi.title}, {lo.title}"]
 
@@ -153,10 +153,10 @@ def _ids(posts):
 
 
 def test_backlog_filters_and_sorts(contest):
-    a = with_cls(replace(contest, id=1, deadline=date(2026, 12, 30)), fit_score=60)
-    b = with_cls(replace(contest, id=2, deadline=date(2026, 12, 31)), fit_score=90)
-    c = with_cls(replace(contest, id=3, deadline=date(2026, 12, 8)), fit_score=99)
-    d = with_cls(replace(contest, id=4, deadline=date(2026, 12, 30)), fit_score=10)
+    a = with_cls(replace(contest, id=1, deadline=date(2026, 12, 30)))
+    b = with_cls(replace(contest, id=2, deadline=date(2026, 12, 31)))
+    c = with_cls(replace(contest, id=3, deadline=date(2026, 12, 8)))
+    d = with_cls(replace(contest, id=4, deadline=date(2026, 12, 30)))
     posts = build_backlog_posts([b, d, a, c], date(2026, 12, 5), 7)
     assert _ids(posts) == ["1", "4", "2"]  # 마감 가까운 순, 같으면 id 순(적합도 무시)
     assert "적합도" not in posts[0].fallback
@@ -164,7 +164,7 @@ def test_backlog_filters_and_sorts(contest):
 
 
 def test_backlog_no_text_tail(contest):
-    cs = [with_cls(replace(contest, id=i, deadline=date(2026, 12, 30)), fit_score=50) for i in range(100)]
+    cs = [with_cls(replace(contest, id=i, deadline=date(2026, 12, 30))) for i in range(100)]
     posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
     assert sum(len(p.embeds) for p in posts) == 100
     assert all(p.embeds and len(p.embeds) <= 10 for p in posts)
@@ -172,7 +172,7 @@ def test_backlog_no_text_tail(contest):
 
 def test_poster_card_full(contest):
     c = with_cls(replace(contest, id=105, image_url="https://x.test/a.png", popularity="7,618명 등록",
-                         location="온라인", deadline=date(2026, 12, 20)), fit_score=88, prize="1,000만원")
+                         location="온라인", deadline=date(2026, 12, 20), prize_text="1,000만원"))
     e = build_poster_card(c, date(2026, 12, 5))
     assert e.color.value == TAG_COLOR[Tag.SECURITY]
     assert e.author.name == "보안·CTF · Dev-Event"
@@ -183,14 +183,14 @@ def test_poster_card_full(contest):
 
 
 def test_poster_card_without_image_or_extras(contest):
-    c = with_cls(replace(contest, deadline=date(2026, 12, 20), prize_text=None), prize=None)
+    c = replace(contest, deadline=date(2026, 12, 20), prize_text=None)
     e = build_poster_card(c, date(2026, 12, 5))
     assert e.thumbnail.url == "attachment://security.png" and e.description == "마감 D-15"
 
 
 def test_backlog_posts_counts(contest):
     def mk(n):
-        return [with_cls(replace(contest, id=i + 1, deadline=date(2026, 12, 30)), fit_score=100 - i)
+        return [with_cls(replace(contest, id=i + 1, deadline=date(2026, 12, 30)))
                 for i in range(n)]
     today = date(2026, 12, 5)
     p0 = build_backlog_posts([], today, 7)
@@ -203,8 +203,7 @@ def test_backlog_posts_counts(contest):
 
 def test_backlog_posts_respect_6000_limit(contest):
     cs = [with_cls(replace(contest, id=i + 1, title="가" * 256, deadline=date(2026, 12, 30),
-                           popularity="나" * 60, location="다" * 60),
-                   fit_score=90 - i, prize="라" * 500) for i in range(12)]
+                           popularity="나" * 60, location="다" * 60, prize_text="라" * 500)) for i in range(12)]
     posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
     assert all(sum(len(e) for e in p.embeds) <= 6000 for p in posts)
     assert sum(len(p.embeds) for p in posts) == 12
@@ -226,14 +225,6 @@ def test_change_note():
     assert build_change_note({"prize_text": ("a", "b")}) == "상금 변경 a → b"
 
 
-def test_deadline_fallback_consistent_in_title_and_backlog(contest):
-    # 공고에 마감이 없으면 카드처럼 분류 결과의 마감을 쓴다.
-    c = with_cls(replace(contest, deadline=None), deadline=date(2099, 1, 1))
-    assert thread_title(c).startswith("[D-")
-    posts = build_backlog_posts([c], date(2026, 12, 5), 7)
-    assert _ids(posts) == [str(c.id)] and "마감 D-" in posts[0].embeds[0].description
-
-
 def test_source_names_cover_all_collectors(contest):
     from contest_radar.discord_ui.cards import SOURCE_NAMES
 
@@ -252,8 +243,7 @@ def test_backlog_posts_overflow_defers_cards(contest, monkeypatch):
     limit = 1500
     monkeypatch.setattr(cards, "EMBED_TOTAL", limit)
     cs = [with_cls(replace(contest, id=i + 1, title="가" * 256, deadline=date(2026, 12, 30),
-                           popularity="나" * 60, location="다" * 60),
-                   fit_score=100 - i, prize="라" * 500) for i in range(25)]
+                           popularity="나" * 60, location="다" * 60, prize_text="라" * 500)) for i in range(25)]
     posts = build_backlog_posts(cs, date(2026, 12, 5), 7)
     card_posts = [p for p in posts if p.embeds]
     assert len(card_posts) > 2  # 10+10 분할보다 더 잘게 나뉜다

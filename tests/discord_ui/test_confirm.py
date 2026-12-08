@@ -10,7 +10,6 @@ import pytest
 
 from contest_radar.discord_ui import projects, views
 from contest_radar.discord_ui.schedule import MODAL_FIELDS
-from contest_radar.models import Classification, Tag
 from tests.discord_ui.conftest import OPERATOR_ROLE_ID
 
 
@@ -126,10 +125,7 @@ async def _open_modal(fake_bot, posted_id, picked=None) -> discord.ui.Modal:
     return modal
 
 
-async def test_next_opens_modal_with_classification_defaults(fake_bot, repo, posted_id):
-    repo.set_classification(posted_id, Classification(
-        is_it=True, tags=[Tag.SECURITY], summary=["s"], fit_score=80, reason="r",
-        submission_date=date(2026, 12, 28)))
+async def test_next_opens_modal_with_contest_dates(fake_bot, repo, posted_id):
     repo.upsert_response(posted_id, 11, "join", None)
     modal = await _open_modal(fake_bot, posted_id)
     labels = _children(modal, discord.ui.Label)
@@ -137,8 +133,7 @@ async def test_next_opens_modal_with_classification_defaults(fake_bot, repo, pos
     inputs = [lb.component for lb in labels]
     assert all(isinstance(t, discord.ui.TextInput) for t in inputs)
     assert not any(t.required for t in inputs)
-    assert [t.default for t in inputs] == ["2026-12-17", "2026-12-20", "2026-12-21",
-                                          "2026-12-28", None]
+    assert [t.default for t in inputs] == ["2026-12-17", "2026-12-20", "2026-12-21", None, None]
 
 
 async def test_next_without_members_asks_to_pick(fake_bot, repo, posted_id):

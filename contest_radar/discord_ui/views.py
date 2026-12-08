@@ -21,7 +21,7 @@ from contest_radar.discord_ui.schedule import (
     parse_modal_dates,
 )
 from contest_radar.discord_ui.setup_cmd import OPERATOR_ROLE, is_operator  # is_operator: 재공개
-from contest_radar.models import Contest, effective_deadline
+from contest_radar.models import Contest
 
 logger = logging.getLogger(__name__)
 
@@ -153,13 +153,12 @@ def _iso(d: date | None) -> str | None:
 
 
 def modal_defaults(c: Contest) -> dict[str, str | None]:
-    """모달 기본값: 공고 날짜, 없으면 분류 결과(YYYY-MM-DD)."""
-    cl = c.classification
+    """모달 기본값: 공고 날짜(YYYY-MM-DD)."""
     return {
-        F_DEADLINE: _iso(effective_deadline(c)),
-        F_START: _iso(c.event_start or (cl.event_date if cl else None)),
+        F_DEADLINE: _iso(c.deadline),
+        F_START: _iso(c.event_start),
         F_END: _iso(c.event_end),
-        F_SUBMISSION: _iso(cl.submission_date if cl else None),
+        F_SUBMISSION: None,
         F_LOCATION: None,
     }
 

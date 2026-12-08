@@ -19,7 +19,7 @@ from contest_radar.discord_ui.cards import (
 )
 from contest_radar.discord_ui.projects import refresh_schedule_board, schedule_items
 from contest_radar.discord_ui.schedule import ProjectDates, build_event_specs
-from contest_radar.models import SOON_DAYS, Contest, effective_deadline
+from contest_radar.models import SOON_DAYS, Contest
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +49,8 @@ def build_digest(deadlines_this_week: list[Contest],
     sunday = monday + timedelta(days=6)
     counts = join_counts or {}
     due = sorted((c for c in deadlines_this_week
-                  if (d := effective_deadline(c)) and monday <= d <= sunday),
-                 key=lambda c: (effective_deadline(c), c.id))
+                  if (d := c.deadline) and monday <= d <= sunday),
+                 key=lambda c: (c.deadline, c.id))
     items = sorted((it for it in schedule_items if monday <= it[0] <= sunday),
                    key=lambda it: (it[0], it[1]))
     if not due and not items:
@@ -58,7 +58,7 @@ def build_digest(deadlines_this_week: list[Contest],
     lines = [f"📅 이번 주 ({monday:%m.%d} ~ {sunday:%m.%d})"]
     if due:
         lines.append("**마감 공고**")
-        lines += [f"- {dday(effective_deadline(c), today)} · {truncate(c.title, 80)}"
+        lines += [f"- {dday(c.deadline, today)} · {truncate(c.title, 80)}"
                   f" · 참여 희망 {counts.get(c.id, 0)}명" for c in due]
     if items:
         lines.append("**진행 중 프로젝트 일정**")
@@ -90,7 +90,7 @@ async def run_reminders(bot: Any, today: date) -> None:
 async def run_status_tags(bot: Any, today: date) -> None:
     """마감이 임박한 게시 공고의 스레드 태그에 `마감임박`을 반영한다. 한 건 실패가 다른 건을 막지 않는다."""
     for c in bot.repo.contests_with_status("posted"):
-        d = effective_deadline(c)
+        d = c.deadline
         if c.forum_thread_id is None or d is None or not 0 <= (d - today).days <= SOON_DAYS:
             continue
         try:
@@ -181,13 +181,6 @@ async def _move_events(bot: Any, c: Contest, changes: dict[str, tuple]) -> None:
                 logger.exception("이벤트 시간 수정 실패: %s", p.event_ids[idx])
                 await bot.log(f"공고 #{c.id} 이벤트({p.event_ids[idx]}) 시간 수정 실패: {e!r}")
     await refresh_schedule_board(bot)
-
-
-async def refresh_contest_card(bot: Any, contest_id: int) -> None:
-    """카드(스레드 제목 포함)를 지금 데이터로 다시 그린다. 실패는 기록만 한다."""
-    c = bot.repo.get(contest_id)
-    p = bot.repo.get_project(contest_id)
-    await _update_card(bot, c, p.channel_id if p else None, {})
 
 
 async def apply_updates(bot: Any, updated: list[tuple[int, dict[str, tuple]]]) -> None:

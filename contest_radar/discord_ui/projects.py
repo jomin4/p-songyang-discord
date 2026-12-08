@@ -84,8 +84,7 @@ def kickoff_message(c: Contest, d: ProjectDates, member_ids: list[int],
     roles = roles or {}
     lines = [f"**{truncate(c.title, 150)}** 프로젝트를 시작해요!", truncate(c.source_url, 300)]
     meta = [f"주최 {truncate(c.organizer, 80)}" if c.organizer else "",
-            f"상금 {truncate((cl.prize if cl else None) or c.prize_text, 80)}"
-            if (cl and cl.prize) or c.prize_text else "",
+            f"상금 {truncate(c.prize_text, 80)}" if c.prize_text else "",
             FORMAT_LABELS.get(cl.format, "") if cl and cl.format else ""]
     if any(meta):
         lines.append(" · ".join(m for m in meta if m))
