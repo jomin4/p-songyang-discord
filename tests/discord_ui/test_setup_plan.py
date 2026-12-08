@@ -245,7 +245,7 @@ def test_forum_tags_plan_keeps_existing_and_adds_missing():
     assert out is not None
     names = [n for n, _ in out]
     assert names[:3] == ["해커톤", "국내", "직접만든태그"]
-    assert set(names) == set(ALL_FORUM_TAGS) | {"직접만든태그"} and len(names) == 13
+    assert set(names) == set(ALL_FORUM_TAGS) | {"직접만든태그"} and len(names) == 14
     assert dict(out)["해커톤"] == "🏆" and dict(out)["직접만든태그"] == "⭐"
     assert forum_tags_plan(out, ALL_FORUM_TAGS, FORUM_TAG_EMOJI) is None
 

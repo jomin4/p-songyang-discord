@@ -51,16 +51,17 @@ ETC_LABEL = "기타"
 FORMAT_TAG_LABELS: dict[str, str] = {"online": "온라인", "offline": "오프라인"}
 SOON_LABEL = "마감임박"
 CONFIRMED_LABEL = "참가확정"
+EVENT_LABEL = "행사"  # 컨퍼런스·세미나
 SOON_DAYS = 3
 
 FORUM_TAG_EMOJI: dict[str, str] = {
     "해커톤": "🏆", "보안·CTF": "🛡️", "게임": "🎮", "웹·앱": "🌐", "AI·데이터": "🤖",
     "기타": "📦", "국내": "🇰🇷", "해외": "🌏", "온라인": "💻", "오프라인": "📍",
-    "마감임박": "⏰", "참가확정": "✅",
+    "마감임박": "⏰", "참가확정": "✅", "행사": "🎤",
 }
 ALL_FORUM_TAGS: tuple[str, ...] = (
     *TAG_LABELS.values(), ETC_LABEL, *REGION_LABELS.values(),
-    *FORMAT_TAG_LABELS.values(), SOON_LABEL, CONFIRMED_LABEL,
+    *FORMAT_TAG_LABELS.values(), SOON_LABEL, CONFIRMED_LABEL, EVENT_LABEL,
 )
 
 
@@ -93,8 +94,10 @@ class Classification(BaseModel):
     team_size: str | None = None
     eligibility: str | None = None
     format: Literal["online", "offline", "hybrid"] | None = None
-    fit_score: int = Field(ge=0, le=100)
-    reason: str
+    # 예전 AI 분류 결과도 읽을 수 있게 기본값을 둔다(규칙 분류는 채우지 않는다).
+    fit_score: int = Field(default=0, ge=0, le=100)
+    reason: str = ""
+    kind: Literal["contest", "event"] = "contest"
 
 
 # pending_classification -> (excluded | stored | ready) -> posted -> confirmed -> closed
